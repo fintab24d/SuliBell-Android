@@ -1,0 +1,40 @@
+name: SuliBell Android CI
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - '**'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check-and-build:
+    name: Ellenőrzés és Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Kódtár letöltése
+        uses: actions/checkout@v4
+
+      - name: Java 21 beállítása
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+          cache: 'gradle'
+
+      - name: Gradle Wrapper jogosultság beállítása
+        run: chmod +x ./gradlew
+
+      - name: Unit tesztek és Debug APK build
+        env:
+          TZ: Europe/Budapest
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL || 'https://placeholder.supabase.co' }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY || 'placeholder-anon-key' }}
+          SCHOOL_SLUG: ${{ secrets.SCHOOL_SLUG || 'demo' }}
+        run: ./gradlew testDebugUnitTest assembleDebug --no-daemon

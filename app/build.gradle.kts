@@ -6,6 +6,21 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+val envFile = rootProject.file(".env")
+val envProperties = Properties().apply {
+    if (envFile.exists()) {
+        envFile.inputStream().use { load(it) }
+    }
+}
+
+fun resolveConfig(key: String, fallback: String): String {
+    val fromFile = envProperties.getProperty(key)?.trim().orEmpty()
+    if (fromFile.isNotEmpty()) return fromFile
+    val fromEnv = System.getenv(key)?.trim().orEmpty()
+    if (fromEnv.isNotEmpty()) return fromEnv
+    return fallback
+}
+
 val keystorePropertiesFile = rootProject.file("keystore.properties")
 val keystoreProperties = Properties().apply {
     if (keystorePropertiesFile.exists()) {
@@ -26,9 +41,13 @@ android {
         versionCode = 2
         versionName = "1.1.0"
 
-        buildConfigField("String", "SUPABASE_URL", "\"https://rqetnqxlkwqrrhoqlptc.supabase.co\"")
-        buildConfigField("String", "SUPABASE_ANON_KEY", "\"sb_publishable__KyyND5BvI5ZZPTyfGKxfw_lxs5pC59\"")
-        buildConfigField("String", "SCHOOL_SLUG", "\"demo\"")
+        val supabaseUrl = resolveConfig("SUPABASE_URL", "https://placeholder.supabase.co")
+        val supabaseAnonKey = resolveConfig("SUPABASE_ANON_KEY", "placeholder-anon-key")
+        val schoolSlug = resolveConfig("SCHOOL_SLUG", "demo")
+
+        buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")
+        buildConfigField("String", "SUPABASE_ANON_KEY", "\"$supabaseAnonKey\"")
+        buildConfigField("String", "SCHOOL_SLUG", "\"$schoolSlug\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
