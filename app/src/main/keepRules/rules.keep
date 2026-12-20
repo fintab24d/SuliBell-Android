@@ -1,0 +1,21 @@
+# Add project specific R8 rules here.
+# AGP will combine all keep rule files in src/main/keepRules to pass to R8
+
+# Kotlinx Serialization
+-keepattributes *Annotation*, InnerClasses
+-dontnote kotlinx.serialization.SerializationKt
+-keep,includedescriptorclasses class com.sulibell.app.data.**$$serializer { *; }
+-keepclassmembers class com.sulibell.app.data.** {
+    *** Companion;
+}
+-keepclasseswithmembers class com.sulibell.app.data.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+
+# Supabase-kt & Ktor / OkHttp
+-dontwarn io.ktor.**
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-dontwarn org.slf4j.**
+-keep class io.github.jan.supabase.** { *; }
+-keep class io.ktor.** { *; }

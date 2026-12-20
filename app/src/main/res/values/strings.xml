@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SuliBell</string>
+    <string name="widget_name">SuliBell Visszaszámláló</string>
+    <string name="widget_description">Élő, internet nélkül is pontos visszaszámláló a következő csengetésig.</string>
+    <string name="channel_prebell_sound">Csengetés előtti jelzés (Hang + rezgés)</string>
+    <string name="channel_prebell_vibrate">Csengetés előtti jelzés (Csak rezgés)</string>
+    <string name="channel_prebell_silent">Csengetés előtti jelzés (Néma)</string>
+    <string name="widget_refresh_cd">Frissítés</string>
+</resources>

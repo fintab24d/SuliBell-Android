@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="sulibell_bg">#05060D</color>
+    <color name="sulibell_panel">#0C0F22</color>
+    <color name="sulibell_tile">#0B0D1F</color>
+    <color name="sulibell_line">#2A3158</color>
+    <color name="sulibell_fg">#F1F3FF</color>
+    <color name="sulibell_mut">#9CA6CC</color>
+    <color name="sulibell_brand">#39FF7A</color>
+    <color name="sulibell_lesson">#FF4FC3</color>
+    <color name="sulibell_break">#2DE2FF</color>
+    <color name="sulibell_next">#FFB02E</color>
+</resources>
