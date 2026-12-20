@@ -61,22 +61,6 @@ A **SuliBell Android** (`com.sulibell.app`) natív Jetpack Compose alkalmazás, 
 - **Perzisztencia & Háttér:** Preferences DataStore, WorkManager (`SchoolSyncWorker`), `AlarmManager`, `AppWidgetProvider`
 - **Képek & Hálózat:** Ktor OkHttp engine, Coil 3
 
-### Fejlesztés és Build
-
-1. Másold le a sablon környezeti fájlt, és töltsd ki a Supabase adataiddal:
-   ```powershell
-   copy .env.example .env
-   ```
-2. Futtasd a unit teszteket és a debug APK buildet:
-   ```powershell
-   $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
-   .\gradlew.bat testDebugUnitTest assembleDebug
-   ```
-3. Kiadási (Release) APK készítéséhez másold le a `keystore.properties.example` fájlt `keystore.properties` néven a saját aláíró kulcsod adataival, majd futtasd:
-   ```powershell
-   .\gradlew.bat assembleRelease
-   ```
-
 ---
 
 ## 🔒 Szerzői jogi és licenc nyilatkozat

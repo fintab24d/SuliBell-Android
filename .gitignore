@@ -24,3 +24,4 @@ keystore.properties
 *.ap_
 *.dex
 app/release/
+CONTRIBUTING.md
