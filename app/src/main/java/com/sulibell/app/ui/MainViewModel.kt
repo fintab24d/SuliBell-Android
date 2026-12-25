@@ -1,6 +1,7 @@
 package com.sulibell.app.ui
 
 import android.app.Application
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.sulibell.app.SuliBellApp
@@ -28,6 +29,7 @@ import com.sulibell.app.notifications.NotificationHelper
 import com.sulibell.app.ui.theme.isChristmasSeason
 import com.sulibell.app.ui.theme.resolveEffectiveTheme
 import com.sulibell.app.widget.SuliBellWidgetProvider
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,6 +42,16 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
+import java.util.Locale
+
+@Immutable
+data class LiveTickerState(
+    val nowMillis: Long = System.currentTimeMillis(),
+    val todayDate: LocalDate = LocalDate.now(),
+    val nowSecondsOfDay: Int = 0,
+    val clockText: String = "00:00:00",
+    val snapshot: BellSnapshot = BellScheduleEngine.computeSnapshot(System.currentTimeMillis(), CachedSchoolBundle())
+)
 
 data class TwoFaPendingState(
     val challengeId: String,
@@ -81,9 +93,18 @@ data class MainUiState(
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val app = application as SuliBellApp
+    private val cacheStore = app.container.cacheStore
     private val repo = app.container.repository
 
-    private val nowFlow = MutableStateFlow(System.currentTimeMillis())
+    private val initialNow = System.currentTimeMillis()
+    private val fastBundle = cacheStore.readFastBundle()
+    private val fastSession = cacheStore.readFastSession()
+    private val fastPrefs = cacheStore.readFastPreferences()
+    private val fastCommunity = cacheStore.readFastCommunity()
+    private val fastInteractive = cacheStore.readFastInteractive()
+
+    private val nowFlow = MutableStateFlow(initialNow)
+    private val uiEpochFlow = MutableStateFlow(initialNow)
     private val syncingFlow = MutableStateFlow(false)
     private val offlineFlow = MutableStateFlow(false)
     private val authBusyFlow = MutableStateFlow(false)
@@ -104,7 +125,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var lastTransitionKey: String = ""
 
     private val coreDataFlow = combine(
-        nowFlow,
+        uiEpochFlow,
         repo.schoolBundleFlow,
         repo.userSessionFlow,
         repo.appPreferencesFlow,
@@ -156,6 +177,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
+    val tickerState: StateFlow<LiveTickerState> = combine(
+        nowFlow,
+        repo.schoolBundleFlow,
+        repo.userSessionFlow,
+        repo.appPreferencesFlow
+    ) { now, bundle, session, prefs ->
+        buildTickerState(now, bundle, session.mySchedule, prefs)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = buildTickerState(initialNow, fastBundle, fastSession.mySchedule, fastPrefs)
+    )
+
     val uiState: StateFlow<MainUiState> = combine(fullDataFlow, statusFlow, interactiveStatusFlow) { (core, interactive), status, iStatus ->
         val zone = BellScheduleEngine.zoneId(core.bundle)
         val zdt = Instant.ofEpochMilli(core.nowMillis).atZone(zone)
@@ -165,7 +199,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val snapshot = BellScheduleEngine.computeSnapshot(
             nowMillis = core.nowMillis,
             bundle = core.bundle,
-            mySchedule = core.session.mySchedule
+            mySchedule = core.session.mySchedule,
+            prefs = core.prefs
         )
         val announcements = AnnouncementMerger.merge(
             siteRows = core.bundle.siteAnnouncements,
@@ -208,8 +243,53 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = MainUiState()
+        initialValue = run {
+            val zone = BellScheduleEngine.zoneId(fastBundle)
+            val zdt = Instant.ofEpochMilli(initialNow).atZone(zone)
+            val today = zdt.toLocalDate()
+            val todayIso = today.toString()
+            MainUiState(
+                nowMillis = initialNow,
+                todayDate = today,
+                nowSecondsOfDay = zdt.toLocalTime().toSecondOfDay(),
+                bundle = fastBundle,
+                session = fastSession,
+                prefs = fastPrefs,
+                community = fastCommunity,
+                interactive = fastInteractive,
+                effectiveThemeId = resolveEffectiveTheme(fastPrefs, today),
+                djNow = JukeboxValidator.parseDjNow(fastBundle.siteAnnouncements, todayIso, initialNow),
+                maintState = JukeboxValidator.parseMaintState(fastBundle.siteAnnouncements),
+                snapshot = BellScheduleEngine.computeSnapshot(initialNow, fastBundle, fastSession.mySchedule, fastPrefs),
+                announcements = AnnouncementMerger.merge(fastBundle.siteAnnouncements, fastBundle.discordAnnouncements, todayIso),
+                remoteAppConfig = AnnouncementMerger.parseAppConfig(fastBundle.siteAnnouncements)
+            )
+        }
     )
+
+    private fun buildTickerState(
+        nowMillis: Long,
+        bundle: CachedSchoolBundle,
+        mySchedule: com.sulibell.app.data.MyScheduleMap,
+        prefs: AppPreferencesState
+    ): LiveTickerState {
+        val zone = BellScheduleEngine.zoneId(bundle)
+        val zdt = Instant.ofEpochMilli(nowMillis).atZone(zone)
+        val today = zdt.toLocalDate()
+        val secs = zdt.toLocalTime().toSecondOfDay()
+        val h = (secs / 3600) % 24
+        val m = (secs % 3600) / 60
+        val s = secs % 60
+        val clockText = String.format(Locale.US, "%02d:%02d:%02d", h, m, s)
+        val snap = BellScheduleEngine.computeSnapshot(nowMillis, bundle, mySchedule, prefs)
+        return LiveTickerState(
+            nowMillis = nowMillis,
+            todayDate = today,
+            nowSecondsOfDay = secs,
+            clockText = clockText,
+            snapshot = snap
+        )
+    }
 
     init {
         startTicker()
@@ -219,21 +299,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun startTicker() {
         viewModelScope.launch {
+            var lastMinuteBucket = System.currentTimeMillis() / 60_000L
             while (true) {
                 val now = System.currentTimeMillis()
                 nowFlow.value = now
-                val currentState = uiState.value
-                val snap = currentState.snapshot
+                val currentTicker = tickerState.value
+                val snap = currentTicker.snapshot
                 val newKey = snap.transitionKey
-                if (lastTransitionKey.isNotEmpty() &&
-                    newKey != lastTransitionKey &&
+                val minuteBucket = now / 60_000L
+                val transitionChanged = lastTransitionKey.isNotEmpty() && newKey != lastTransitionKey
+                if (minuteBucket != lastMinuteBucket || transitionChanged) {
+                    lastMinuteBucket = minuteBucket
+                    uiEpochFlow.value = now
+                }
+                if (transitionChanged &&
                     snap.phase != BellPhase.CLOSED &&
-                    snap.elapsedSeconds in 0..2 &&
-                    currentState.prefs.inAppBellHaptics
+                    snap.elapsedSeconds in 0..2
                 ) {
-                    _bellHapticEvents.tryEmit(snap.phase)
+                    if (uiState.value.prefs.inAppBellHaptics) {
+                        _bellHapticEvents.tryEmit(snap.phase)
+                    }
                     SuliBellWidgetProvider.updateAllWidgets(app)
                     BellAlarmScheduler.scheduleAll(app)
+                    app.container.notificationHelper.updateOrCancelOngoingNotification(snap, uiState.value.prefs)
                 }
                 lastTransitionKey = newKey
                 delay(1000L)
@@ -249,13 +337,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 offlineFlow.value = false
                 val bundle = res.getOrThrow()
                 val todayIso = repo.todayIso(bundle)
-                repo.syncCommunityData(bundle.schoolId, todayIso)
-                repo.syncInteractiveData(bundle.schoolId, todayIso, bundle.discordSongs)
-                if (initial) {
-                    repo.refreshAccountState(bundle.schoolId)
+                coroutineScope {
+                    launch { repo.syncCommunityData(bundle.schoolId, todayIso) }
+                    launch { repo.syncInteractiveData(bundle.schoolId, todayIso, bundle.discordSongs) }
+                    launch { repo.refreshAccountState(bundle.schoolId) }
                 }
+                uiEpochFlow.value = System.currentTimeMillis()
                 SuliBellWidgetProvider.updateAllWidgets(app)
                 BellAlarmScheduler.scheduleAll(app)
+                val cur = uiState.value
+                app.container.notificationHelper.updateOrCancelOngoingNotification(
+                    tickerState.value.snapshot,
+                    cur.prefs
+                )
             } else {
                 offlineFlow.value = true
             }
@@ -426,8 +520,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (dayMap.isEmpty()) current.remove(dayKey) else current[dayKey] = dayMap
             repo.saveMySchedule(uiState.value.bundle.schoolId, current)
+            uiEpochFlow.value = System.currentTimeMillis()
             SuliBellWidgetProvider.updateAllWidgets(app)
             BellAlarmScheduler.scheduleAll(app)
+            app.container.notificationHelper.updateOrCancelOngoingNotification(
+                tickerState.value.snapshot,
+                uiState.value.prefs
+            )
+        }
+    }
+
+    fun savePersonalDaySchedule(weekday: Int, dayEntries: Map<String, MyLessonEntry>) {
+        viewModelScope.launch {
+            val current = uiState.value.session.mySchedule.toMutableMap()
+            val dayKey = weekday.toString()
+            val cleaned = dayEntries
+                .mapValues { (_, entry) ->
+                    MyLessonEntry(subject = entry.subject.trim(), room = entry.room.trim())
+                }
+                .filterValues { it.subject.isNotBlank() || it.room.isNotBlank() }
+            if (cleaned.isEmpty()) current.remove(dayKey) else current[dayKey] = cleaned
+            repo.saveMySchedule(uiState.value.bundle.schoolId, current)
+            uiEpochFlow.value = System.currentTimeMillis()
+            SuliBellWidgetProvider.updateAllWidgets(app)
+            BellAlarmScheduler.scheduleAll(app)
+            app.container.notificationHelper.updateOrCancelOngoingNotification(
+                tickerState.value.snapshot,
+                uiState.value.prefs
+            )
         }
     }
 
@@ -592,11 +712,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setSnowEffectEnabled(enabled: Boolean) {
-        updatePreferences { it.copy(snowEffectEnabled = enabled) }
+        updatePreferences(syncSeasonal = true) { it.copy(snowEffectEnabled = enabled) }
     }
 
     fun setSantaFrameEnabled(enabled: Boolean) {
-        updatePreferences { it.copy(santaFrameEnabled = enabled) }
+        updatePreferences(syncSeasonal = true) { it.copy(santaFrameEnabled = enabled) }
+    }
+
+    fun setOngoingNotificationEnabled(enabled: Boolean) {
+        updatePreferences { it.copy(ongoingNotificationEnabled = enabled) }
+    }
+
+    fun setMuteReminderEnabled(enabled: Boolean) {
+        updatePreferences { it.copy(muteReminderEnabled = enabled) }
+    }
+
+    fun setMuteReminderLeadMinutes(minutes: Int) {
+        updatePreferences { it.copy(muteReminderLeadMinutes = minutes.coerceIn(1, 5)) }
+    }
+
+    fun setScheduleOverrideMode(mode: String) {
+        updatePreferences(refreshWidgets = true) { it.copy(scheduleOverrideMode = mode) }
+    }
+
+    fun setCustomScheduleConfig(startHM: String, lessonMinutes: Int, breakMinutes: Int) {
+        updatePreferences(refreshWidgets = true) {
+            it.copy(
+                scheduleOverrideMode = "custom",
+                customStartHourMinute = startHM.trim().ifBlank { "08:00" },
+                customLessonMinutes = lessonMinutes.coerceIn(15, 90),
+                customBreakMinutes = breakMinutes.coerceIn(5, 45)
+            )
+        }
     }
 
     fun sendTestNotification() {
@@ -609,11 +756,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    private fun updatePreferences(transform: (AppPreferencesState) -> AppPreferencesState) {
+    private fun updatePreferences(
+        syncSeasonal: Boolean = false,
+        refreshWidgets: Boolean = false,
+        transform: (AppPreferencesState) -> AppPreferencesState
+    ) {
         viewModelScope.launch {
             val next = transform(uiState.value.prefs)
             repo.saveAppPreferences(next)
+            uiEpochFlow.value = System.currentTimeMillis()
             BellAlarmScheduler.scheduleAll(app)
+            val snap = BellScheduleEngine.computeSnapshot(
+                System.currentTimeMillis(),
+                uiState.value.bundle,
+                uiState.value.session.mySchedule,
+                next
+            )
+            app.container.notificationHelper.updateOrCancelOngoingNotification(snap, next)
+            if (refreshWidgets) {
+                SuliBellWidgetProvider.updateAllWidgets(app)
+            }
+            if (syncSeasonal) {
+                repo.syncSeasonalPrefsToAccount(uiState.value.bundle.schoolId, next)
+            }
         }
     }
 

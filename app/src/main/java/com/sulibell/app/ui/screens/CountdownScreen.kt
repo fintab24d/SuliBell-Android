@@ -32,9 +32,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,11 +61,14 @@ import com.sulibell.app.domain.AdventDoorItem
 import com.sulibell.app.domain.AnnouncementMerger
 import com.sulibell.app.domain.BellPhase
 import com.sulibell.app.domain.BellScheduleEngine
+import com.sulibell.app.ui.LiveTickerState
 import com.sulibell.app.ui.MainUiState
 import com.sulibell.app.ui.components.ActivePollCard
 import com.sulibell.app.ui.components.CandyCaneProgressBar
 import com.sulibell.app.ui.components.CircularBellRing
 import com.sulibell.app.ui.components.DayTimelineStrip
+import com.sulibell.app.ui.components.HexCicaMascot
+import com.sulibell.app.ui.components.HexMood
 import com.sulibell.app.ui.components.SchoolVibeCard
 import com.sulibell.app.ui.components.SectionTag
 import com.sulibell.app.ui.components.SuliBellBentoHeader
@@ -89,11 +95,13 @@ private data class UpcomingBellPoint(
 @Composable
 fun CountdownScreen(
     state: MainUiState,
+    tickerState: State<LiveTickerState>,
     onRefresh: () -> Unit,
     onVotePoll: (String, Int) -> Unit,
     onSendVibe: (String) -> Unit,
     onOpenAdventDoor: (Int) -> Unit,
     onApplyTheme: (SuliBellThemeId) -> Unit,
+    onResetScheduleOverride: () -> Unit,
     onOpenCommunityTab: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -105,25 +113,21 @@ fun CountdownScreen(
         state.todayDate.format(DateTimeFormatter.ofPattern("MMMM d., EEEE", huLocale))
             .replaceFirstChar { it.titlecase(huLocale) }
     }
-    val clockText = remember(state.nowSecondsOfDay) {
-        val h = (state.nowSecondsOfDay / 3600) % 24
-        val m = (state.nowSecondsOfDay % 3600) / 60
-        val s = state.nowSecondsOfDay % 60
-        String.format(Locale.US, "%02d:%02d:%02d", h, m, s)
-    }
+    var countdownTargetMode by rememberSaveable { mutableIntStateOf(0) } // 0=Csengőig, 1=Köv. szünet, 2=Mai nap vége
 
     val weekdayMap = state.session.mySchedule[state.todayDate.dayOfWeek.value.toString()].orEmpty()
     val personalCurrent = state.snapshot.currentLesson?.let { weekdayMap[it.position.toString()] }
 
-    val todaySchedule = remember(state.todayDate, state.bundle) {
-        BellScheduleEngine.scheduleForDate(
+    val todaySchedule = remember(state.todayDate, state.bundle, state.prefs) {
+        BellScheduleEngine.resolveScheduleForDate(
             date = state.todayDate,
-            schedules = BellScheduleEngine.effectiveSchedules(state.bundle),
-            scheduleDates = state.bundle.scheduleDates
+            bundle = state.bundle,
+            prefs = state.prefs
         )
     }
-    val sortedLessons = remember(todaySchedule) {
-        todaySchedule?.lessons?.sortedBy { it.position }.orEmpty()
+    val sortedLessons = remember(todaySchedule, state.todayDate, state.session.mySchedule) {
+        val raw = todaySchedule?.lessons?.sortedBy { it.position }.orEmpty()
+        BellScheduleEngine.onlyMyLessons(raw, state.todayDate.dayOfWeek.value, state.session.mySchedule)
     }
     val dayChanges = remember(state.bundle.changes, state.todayDate) {
         val iso = state.todayDate.toString()
@@ -182,17 +186,96 @@ fun CountdownScreen(
         contentPadding = PaddingValues(14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Bento Header (.bento-hdr) with real SuliBell logo & live HH:MM split-flap clock
+        // 1. Bento Header (.bento-hdr) with real SuliBell logo & live HH:MM neon clock
         item {
+            val ticker = tickerState.value
             SuliBellBentoHeader(
                 schoolName = state.bundle.schoolName,
                 dateLabel = dateLabel,
-                clockText = clockText,
+                clockText = ticker.clockText,
                 isOffline = state.isOffline || state.bundle.isFromCacheOnly,
                 isSyncing = state.isSyncing,
                 isHoliday = state.effectiveThemeId.isHoliday,
                 onRefresh = onRefresh
             )
+        }
+
+        if (state.isOffline) {
+            item {
+                val lastSyncHm = remember(state.bundle.lastSyncedAtMillis, zone) {
+                    if (state.bundle.lastSyncedAtMillis <= 0L) null
+                    else Instant.ofEpochMilli(state.bundle.lastSyncedAtMillis)
+                        .atZone(zone)
+                        .toLocalTime()
+                        .format(DateTimeFormatter.ofPattern("HH:mm"))
+                }
+                SuliBellCard(accentBorder = pal.beforeAccent.copy(alpha = 0.55f)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        HexCicaMascot(mood = HexMood.THINK, size = 40.dp)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Offline mód — helyi gyorsítótárból fut",
+                                color = pal.beforeAccent,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = if (lastSyncHm != null) "Utolsó frissítés: $lastSyncHm" else "Alapértelmezett órarend aktív",
+                                color = pal.muted,
+                                fontSize = 11.sp
+                            )
+                        }
+                        SuliBellKeyButton(onClick = onRefresh, accent = pal.beforeAccent) {
+                            Text("Újra", color = pal.beforeAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+
+        if (state.prefs.scheduleOverrideMode != "auto") {
+            item {
+                val modeTitle = when (state.prefs.scheduleOverrideMode) {
+                    "short_35" -> "Rövidített csengetési rend (35 p)"
+                    "custom" -> "Egyedi csengetési rend (${state.prefs.customLessonMinutes}p / ${state.prefs.customBreakMinutes}p)"
+                    else -> todaySchedule?.name?.ifBlank { "Egyéni rend" } ?: "Egyéni rend"
+                }
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = pal.breakAccent.copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, pal.breakAccent.copy(alpha = 0.45f))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "⏱️ Aktív rend: $modeTitle",
+                            color = pal.breakAccent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = "Vissza: Auto",
+                            color = pal.brandAccent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.clickable(onClick = onResetScheduleOverride)
+                        )
+                    }
+                }
+            }
         }
 
         if (state.maintState?.main == true) {
@@ -296,7 +379,11 @@ fun CountdownScreen(
 
         // 3. Hero Countdown Card (.now + .next + .strip + .stats)
         item {
-            val phaseColor = when (state.snapshot.phase) {
+            val ticker = tickerState.value
+            val liveSnap = ticker.snapshot
+            val liveSecs = ticker.nowSecondsOfDay
+            val livePersonal = liveSnap.currentLesson?.let { weekdayMap[it.position.toString()] }
+            val phaseColor = when (liveSnap.phase) {
                 BellPhase.LESSON -> pal.lessonAccent
                 BellPhase.BREAK -> pal.breakAccent
                 BellPhase.BEFORE -> pal.beforeAccent
@@ -304,9 +391,9 @@ fun CountdownScreen(
             }
             val heroBorder = when {
                 state.effectiveThemeId.isHoliday && state.prefs.santaFrameEnabled -> Color(0xFFFFD166).copy(alpha = 0.72f)
-                state.snapshot.phase == BellPhase.LESSON -> pal.lessonAccent.copy(alpha = 0.45f)
-                state.snapshot.phase == BellPhase.BREAK -> pal.breakAccent.copy(alpha = 0.45f)
-                state.snapshot.phase == BellPhase.BEFORE -> pal.beforeAccent.copy(alpha = 0.42f)
+                liveSnap.phase == BellPhase.LESSON -> pal.lessonAccent.copy(alpha = 0.45f)
+                liveSnap.phase == BellPhase.BREAK -> pal.breakAccent.copy(alpha = 0.45f)
+                liveSnap.phase == BellPhase.BEFORE -> pal.beforeAccent.copy(alpha = 0.42f)
                 else -> pal.line
             }
             SuliBellCard(accentBorder = heroBorder) {
@@ -316,7 +403,7 @@ fun CountdownScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     SectionTag(text = "Most", dotColor = phaseColor)
-                    state.snapshot.currentLesson?.let { cur ->
+                    liveSnap.currentLesson?.let { cur ->
                         Text(
                             text = "${BellScheduleEngine.fmtHM(cur.startTime)} – ${BellScheduleEngine.fmtHM(cur.endTime)}",
                             color = pal.muted,
@@ -327,26 +414,103 @@ fun CountdownScreen(
                 }
                 Spacer(modifier = Modifier.height(10.dp))
 
+                // Compute optional Countdown Target Switcher display (0=Csengőig, 1=Köv. szünet, 2=Mai nap vége)
+                var overrideRem: Long? = null
+                var overrideProg: Float? = null
+                var overrideCaption: String? = null
+                if ((liveSnap.phase == BellPhase.LESSON || liveSnap.phase == BellPhase.BREAK) && activeLessons.isNotEmpty()) {
+                    when (countdownTargetMode) {
+                        1 -> {
+                            val nextBreakIdx = activeLessons.indexOfFirst { BellScheduleEngine.toSec(it.endTime) > liveSecs }
+                            if (nextBreakIdx >= 0 && nextBreakIdx + 1 < activeLessons.size) {
+                                val breakStart = BellScheduleEngine.toSec(activeLessons[nextBreakIdx].endTime)
+                                val breakEnd = BellScheduleEngine.toSec(activeLessons[nextBreakIdx + 1].startTime)
+                                val breakMins = ((breakEnd - breakStart) / 60).coerceAtLeast(1)
+                                overrideRem = (breakStart - liveSecs).toLong().coerceAtLeast(0L)
+                                val spanStart = if (liveSnap.phase == BellPhase.LESSON) {
+                                    BellScheduleEngine.toSec(activeLessons[nextBreakIdx].startTime)
+                                } else {
+                                    liveSnap.currentLesson?.let { BellScheduleEngine.toSec(it.endTime) } ?: (breakStart - 45 * 60)
+                                }
+                                val span = (breakStart - spanStart).coerceAtLeast(1)
+                                overrideProg = ((liveSecs - spanStart).toFloat() / span.toFloat()).coerceIn(0f, 1f)
+                                val kind = if (breakMins >= 20) "ebédszünetig" else if (breakMins >= 15) "nagyszünetig" else "szünetig"
+                                overrideCaption = "a $breakMins perces $kind • ${(overrideProg * 100).toInt()}%"
+                            } else {
+                                overrideRem = 0L
+                                overrideProg = 1f
+                                overrideCaption = "Nincs több szünet ma"
+                            }
+                        }
+                        2 -> {
+                            val firstStart = BellScheduleEngine.toSec(activeLessons.first().startTime)
+                            val lastEnd = BellScheduleEngine.toSec(activeLessons.last().endTime)
+                            val rem = (lastEnd - liveSecs).toLong().coerceAtLeast(0L)
+                            val daySpan = (lastEnd - firstStart).coerceAtLeast(1)
+                            val prog = ((liveSecs - firstStart).toFloat() / daySpan.toFloat()).coerceIn(0f, 1f)
+                            overrideRem = rem
+                            overrideProg = prog
+                            overrideCaption = "a mai tanítás végéig • ${(prog * 100).toInt()}%"
+                        }
+                    }
+                }
+
                 Box(
                     modifier = Modifier.fillMaxWidth(),
                     contentAlignment = Alignment.Center
                 ) {
                     CircularBellRing(
-                        snapshot = state.snapshot,
-                        personalCurrent = personalCurrent
+                        snapshot = liveSnap,
+                        personalCurrent = livePersonal,
+                        displayRemainingSeconds = overrideRem,
+                        displayProgress = overrideProg,
+                        displayCaption = overrideCaption
                     )
                 }
 
+                if (liveSnap.phase == BellPhase.LESSON || liveSnap.phase == BellPhase.BREAK) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        val modes = listOf("Csengőig", "Köv. szünet", "Mai nap vége")
+                        modes.forEachIndexed { idx, label ->
+                            val selected = countdownTargetMode == idx
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(CircleShape)
+                                    .clickable { countdownTargetMode = idx },
+                                shape = CircleShape,
+                                color = if (selected) phaseColor.copy(alpha = 0.16f) else pal.keyBg,
+                                border = BorderStroke(1.dp, if (selected) phaseColor.copy(alpha = 0.65f) else pal.line)
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (selected) phaseColor else pal.muted,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
                 if (state.effectiveThemeId.isHoliday &&
-                    (state.snapshot.phase == BellPhase.LESSON || state.snapshot.phase == BellPhase.BREAK || state.snapshot.phase == BellPhase.BEFORE)
+                    (liveSnap.phase == BellPhase.LESSON || liveSnap.phase == BellPhase.BREAK || liveSnap.phase == BellPhase.BEFORE)
                 ) {
                     Spacer(modifier = Modifier.height(12.dp))
-                    val barLabel = when (state.snapshot.phase) {
+                    val barLabel = when (liveSnap.phase) {
                         BellPhase.LESSON -> "ÓRA HALADÁS"
                         BellPhase.BREAK -> "SZÜNET HALADÁS"
                         else -> "KEZDÉS ELŐTT"
                     }
-                    val pct = (state.snapshot.progress * 100).toInt().coerceIn(0, 100)
+                    val pct = (liveSnap.progress * 100).toInt().coerceIn(0, 100)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -375,14 +539,45 @@ fun CountdownScreen(
                             .border(1.dp, pal.beforeAccent.copy(alpha = 0.35f), CircleShape)
                             .padding(2.dp)
                     ) {
-                        CandyCaneProgressBar(progress = state.snapshot.progress)
+                        CandyCaneProgressBar(progress = liveSnap.progress)
+                    }
+                }
+
+                if (liveSnap.phase == BellPhase.AFTER || liveSnap.phase == BellPhase.CLOSED) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        color = pal.keyBg.copy(alpha = 0.72f),
+                        border = BorderStroke(1.dp, pal.line)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            HexCicaMascot(mood = HexMood.SLEEP, size = 56.dp)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (liveSnap.phase == BellPhase.AFTER) "Véget értek a mai órák!" else "Pihenőnap — nincs tanítás",
+                                    color = pal.fg,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = liveSnap.nextSchoolDayLabel ?: liveSnap.detailText,
+                                    color = pal.muted,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
                     }
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
 
                 // .next / .nextday strip
-                val stripAccent = if (state.snapshot.phase == BellPhase.AFTER || state.snapshot.phase == BellPhase.CLOSED) {
+                val stripAccent = if (liveSnap.phase == BellPhase.AFTER || liveSnap.phase == BellPhase.CLOSED) {
                     pal.lessonAccent
                 } else {
                     pal.beforeAccent
@@ -400,17 +595,17 @@ fun CountdownScreen(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = state.snapshot.nextBellLabel,
+                                text = liveSnap.nextBellLabel,
                                 color = pal.fg,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold
                             )
-                            if (state.snapshot.detailText.isNotBlank() &&
-                                state.snapshot.phase != BellPhase.AFTER &&
-                                state.snapshot.phase != BellPhase.CLOSED
+                            if (liveSnap.detailText.isNotBlank() &&
+                                liveSnap.phase != BellPhase.AFTER &&
+                                liveSnap.phase != BellPhase.CLOSED
                             ) {
                                 Text(
-                                    text = state.snapshot.detailText,
+                                    text = liveSnap.detailText,
                                     color = pal.muted,
                                     fontSize = 12.sp
                                 )
@@ -546,6 +741,10 @@ fun CountdownScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
+                    if (state.snapshot.phase == BellPhase.BREAK || state.djNow != null) {
+                        HexCicaMascot(mood = HexMood.RADIO, size = 34.dp)
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
                     Column(modifier = Modifier.weight(1f)) {
                         SectionTag(text = "🎵 Szüneti Zenegép", dotColor = jukeboxAccent)
                         Spacer(modifier = Modifier.height(4.dp))

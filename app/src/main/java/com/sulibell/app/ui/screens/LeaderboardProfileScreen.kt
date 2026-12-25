@@ -36,6 +36,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -54,11 +55,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sulibell.app.data.ArenaLeaderRowDto
 import com.sulibell.app.data.SupporterDto
+import com.sulibell.app.ui.LiveTickerState
 import com.sulibell.app.ui.MainUiState
+import com.sulibell.app.ui.components.HexCicaMascot
+import com.sulibell.app.ui.components.HexMood
 import com.sulibell.app.ui.components.MiniBellStatusBar
 import com.sulibell.app.ui.components.RoleBadgesRow
 import com.sulibell.app.ui.components.SuliBellCard
 import com.sulibell.app.ui.components.SuliBellKeyButton
+import com.sulibell.app.ui.components.SuliBellLogoBadge
 import com.sulibell.app.ui.components.SuliBellPrimaryCtaButton
 import com.sulibell.app.ui.components.SuliBellSegmentedTabs
 import com.sulibell.app.ui.theme.LocalSuliBellPalette
@@ -74,6 +79,7 @@ private enum class ArenaModeTab(val id: String, val label: String, val shortTitl
 @Composable
 fun LeaderboardProfileScreen(
     state: MainUiState,
+    tickerState: State<LiveTickerState>,
     onLoginWithPin: (name: String, pin: String) -> Unit,
     onRegisterProfile: (name: String, pin: String) -> Unit,
     onVerifyTwoFa: (code: String, newPin: String?) -> Unit,
@@ -125,7 +131,7 @@ fun LeaderboardProfileScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            MiniBellStatusBar(snapshot = state.snapshot, personalCurrent = personalCurrent)
+            MiniBellStatusBar(snapshot = tickerState.value.snapshot, personalCurrent = personalCurrent)
         }
 
         // Player Profile Card
@@ -540,6 +546,28 @@ private fun PlayerProfileSection(
                 }
             }
         } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                SuliBellLogoBadge(size = 38.dp)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "SuliBell Játékosprofil",
+                        color = pal.fg,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        text = "Szinkronizált órarend, VIP rangok és Aréna",
+                        color = pal.muted,
+                        fontSize = 11.sp
+                    )
+                }
+                HexCicaMascot(mood = HexMood.WAVE, size = 44.dp)
+            }
+            Spacer(modifier = Modifier.height(10.dp))
             SuliBellSegmentedTabs(
                 tabs = listOf("PIN belépés", "Új profil"),
                 selectedIndex = tabIndex,

@@ -111,16 +111,42 @@
             android:textSize="11sp" />
     </LinearLayout>
 
-    <!-- Progress bar -->
-    <ProgressBar
-        android:id="@+id/widget_progress"
-        style="?android:attr/progressBarStyleHorizontal"
+    <!-- Phase-specific static ProgressBars (RemoteViews does not support setProgressDrawable(int)) -->
+    <FrameLayout
+        android:id="@+id/widget_progress_box"
         android:layout_width="match_parent"
         android:layout_height="6dp"
-        android:layout_marginTop="8dp"
-        android:max="100"
-        android:progress="42"
-        android:progressDrawable="@drawable/widget_progress_lesson" />
+        android:layout_marginTop="8dp">
+
+        <ProgressBar
+            android:id="@+id/widget_progress_lesson"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:max="100"
+            android:progress="42"
+            android:progressDrawable="@drawable/widget_progress_lesson" />
+
+        <ProgressBar
+            android:id="@+id/widget_progress_break"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:max="100"
+            android:progress="42"
+            android:progressDrawable="@drawable/widget_progress_break"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/widget_progress_before"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:max="100"
+            android:progress="42"
+            android:progressDrawable="@drawable/widget_progress_before"
+            android:visibility="gone" />
+    </FrameLayout>
 
     <!-- Bottom .next strip -->
     <LinearLayout

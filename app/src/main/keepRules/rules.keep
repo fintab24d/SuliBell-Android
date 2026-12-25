@@ -1,6 +1,10 @@
 # Add project specific R8 rules here.
 # AGP will combine all keep rule files in src/main/keepRules to pass to R8
 
+# Kotlin metadata & coroutines
+-keep class kotlin.Metadata { *; }
+-dontwarn sun.misc.Unsafe
+
 # Kotlinx Serialization
 -keepattributes *Annotation*, InnerClasses
 -dontnote kotlinx.serialization.SerializationKt
@@ -11,6 +15,11 @@
 -keepclasseswithmembers class com.sulibell.app.data.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
+
+# AndroidManifest entry points (Widget, Receivers, Workers)
+-keep class com.sulibell.app.widget.SuliBellWidgetProvider { *; }
+-keep class com.sulibell.app.notifications.BellAlarmReceiver { *; }
+-keep class com.sulibell.app.work.SchoolSyncWorker { *; }
 
 # Supabase-kt & Ktor / OkHttp
 -dontwarn io.ktor.**

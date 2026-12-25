@@ -23,7 +23,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EventBusy
 import androidx.compose.material.icons.rounded.LocalCafe
@@ -39,6 +41,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -54,9 +57,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.sulibell.app.data.LessonDto
+import com.sulibell.app.data.MyLessonEntry
 import com.sulibell.app.domain.BellScheduleEngine
 import com.sulibell.app.domain.ResolvedDayLesson
+import com.sulibell.app.ui.LiveTickerState
 import com.sulibell.app.ui.MainUiState
+import com.sulibell.app.ui.components.HexCicaMascot
+import com.sulibell.app.ui.components.HexMood
 import com.sulibell.app.ui.components.MiniBellStatusBar
 import com.sulibell.app.ui.components.SectionTag
 import com.sulibell.app.ui.components.SuliBellCard
@@ -75,16 +83,27 @@ private val WEEKDAYS = listOf(
     WeekdayTab(5, "Péntek")
 )
 
+private val QUICK_SUBJECTS = listOf(
+    "Matek", "Magyar", "Töri", "Angol", "Német", "Info",
+    "Fizika", "Kémia", "Biosz", "Föci", "Tesi", "☕ Lyukasóra", "🚫 Elmarad"
+)
+
 @Composable
 fun ScheduleScreen(
     state: MainUiState,
+    tickerState: State<LiveTickerState>,
     onSavePersonalLesson: (weekday: Int, position: Int, subject: String, room: String) -> Unit,
+    onSavePersonalDaySchedule: (weekday: Int, dayEntries: Map<String, MyLessonEntry>) -> Unit,
+    onSelectScheduleMode: (String) -> Unit,
+    onSaveCustomSchedule: (startHM: String, lessonMin: Int, breakMin: Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val pal = LocalSuliBellPalette.current
     val initialWeekday = state.todayDate.dayOfWeek.value.coerceIn(1, 5)
     var selectedWeekday by remember { mutableIntStateOf(initialWeekday) }
     var editingLesson by remember { mutableStateOf<ResolvedDayLesson?>(null) }
+    var showDayEditor by remember { mutableStateOf(false) }
+    var showCustomDialog by remember { mutableStateOf(false) }
 
     val selectedDate = remember(state.todayDate, selectedWeekday) {
         val monday = state.todayDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
@@ -97,12 +116,23 @@ fun ScheduleScreen(
     }
     val todayWeekdayMap = state.session.mySchedule[state.todayDate.dayOfWeek.value.toString()].orEmpty()
     val personalCurrent = state.snapshot.currentLesson?.let { todayWeekdayMap[it.position.toString()] }
-    val (scheduleName, resolvedLessons) = remember(selectedDate, state.nowMillis, state.bundle, state.session.mySchedule) {
+    val selectedDayMap = state.session.mySchedule[selectedWeekday.toString()].orEmpty()
+    val rawDaySlots = remember(selectedDate, state.bundle, state.prefs) {
+        BellScheduleEngine.rawLessonsForDate(selectedDate, state.bundle, state.prefs)
+    }
+    val personalDayCount = remember(rawDaySlots, selectedDayMap) {
+        rawDaySlots.count { BellScheduleEngine.hasPersonalEntry(selectedDayMap[it.position.toString()]) }
+    }
+    val hasAnyPersonal = remember(state.session.mySchedule) {
+        state.session.mySchedule.values.any { m -> m.values.any { BellScheduleEngine.hasPersonalEntry(it) } }
+    }
+    val (scheduleName, resolvedLessons) = remember(selectedDate, state.nowMillis, state.bundle, state.session.mySchedule, state.prefs) {
         BellScheduleEngine.buildDayScheduleItems(
             date = selectedDate,
             nowMillis = state.nowMillis,
             bundle = state.bundle,
-            mySchedule = state.session.mySchedule
+            mySchedule = state.session.mySchedule,
+            prefs = state.prefs
         )
     }
 
@@ -112,7 +142,106 @@ fun ScheduleScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            MiniBellStatusBar(snapshot = state.snapshot, personalCurrent = personalCurrent)
+            MiniBellStatusBar(snapshot = tickerState.value.snapshot, personalCurrent = personalCurrent)
+        }
+
+        // Personal Schedule Header + Edit Button
+        item {
+            val dayName = WEEKDAYS.firstOrNull { it.weekday == selectedWeekday }?.label ?: ""
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "$dayName • $scheduleName",
+                        color = pal.fg,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = if (personalDayCount > 0) {
+                            "$personalDayCount saját óra • Minden más elrejtve"
+                        } else {
+                            "Minden óra látszik ($selectedIso)"
+                        },
+                        color = if (personalDayCount > 0) pal.brandAccent else pal.muted,
+                        fontSize = 11.sp
+                    )
+                }
+                SuliBellKeyButton(
+                    onClick = { showDayEditor = true },
+                    accent = pal.brandAccent
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = null,
+                            tint = pal.brandAccent,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = if (hasAnyPersonal) "Óráim szerkesztése" else "Saját órák",
+                            color = pal.brandAccent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+
+        // Schedule Quick-Switcher row
+        item {
+            val serverSchedules = remember(state.bundle.schedules) {
+                if (state.bundle.schedules.size > 1) state.bundle.schedules else emptyList()
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val quickModes = buildList {
+                    add("auto" to "⚡ Automatikus")
+                    add("short_35" to "⏱️ Rövidített (35p)")
+                    serverSchedules.forEach { sch ->
+                        add("sch:${sch.id}" to sch.name.ifBlank { "Csengetési rend" })
+                    }
+                    add("custom" to "🛠️ Egyedi")
+                }
+                quickModes.forEach { (modeId, label) ->
+                    val active = state.prefs.scheduleOverrideMode == modeId
+                    Surface(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable {
+                                if (modeId == "custom") {
+                                    showCustomDialog = true
+                                } else {
+                                    onSelectScheduleMode(modeId)
+                                }
+                            },
+                        shape = CircleShape,
+                        color = if (active) pal.breakAccent.copy(alpha = 0.16f) else pal.keyBg,
+                        border = BorderStroke(1.dp, if (active) pal.breakAccent else pal.line)
+                    ) {
+                        Text(
+                            text = label,
+                            color = if (active) pal.breakAccent else pal.muted,
+                            fontSize = 11.sp,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            }
         }
 
         // Weekday selector full-pill row
@@ -241,11 +370,17 @@ fun ScheduleScreen(
         if (resolvedLessons.isEmpty()) {
             item {
                 SuliBellCard {
-                    Text(
-                        text = "Erre a napra nincs tanóra rögzítve.",
-                        color = pal.muted,
-                        fontSize = 14.sp
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        HexCicaMascot(mood = HexMood.SLEEP, size = 48.dp)
+                        Text(
+                            text = "Erre a napra nincs tanóra rögzítve.",
+                            color = pal.muted,
+                            fontSize = 14.sp
+                        )
+                    }
                 }
             }
         } else {
@@ -332,6 +467,256 @@ fun ScheduleScreen(
             }
         )
     }
+
+    if (showCustomDialog) {
+        CustomScheduleDialog(
+            initialStart = state.prefs.customStartHourMinute,
+            initialLessonMin = state.prefs.customLessonMinutes,
+            initialBreakMin = state.prefs.customBreakMinutes,
+            onDismiss = { showCustomDialog = false },
+            onSave = { startHM, lMin, bMin ->
+                onSaveCustomSchedule(startHM, lMin, bMin)
+                showCustomDialog = false
+            }
+        )
+    }
+
+    if (showDayEditor) {
+        val dayName = WEEKDAYS.firstOrNull { it.weekday == selectedWeekday }?.label ?: "Nap"
+        DayScheduleEditorDialog(
+            dayTitle = dayName,
+            slots = rawDaySlots,
+            initialEntries = selectedDayMap,
+            onDismiss = { showDayEditor = false },
+            onSave = { entries ->
+                onSavePersonalDaySchedule(selectedWeekday, entries)
+                showDayEditor = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun DayScheduleEditorDialog(
+    dayTitle: String,
+    slots: List<LessonDto>,
+    initialEntries: Map<String, MyLessonEntry>,
+    onDismiss: () -> Unit,
+    onSave: (Map<String, MyLessonEntry>) -> Unit
+) {
+    val pal = LocalSuliBellPalette.current
+    var draft by remember(slots, initialEntries) {
+        mutableStateOf(
+            slots.associate { slot ->
+                val key = slot.position.toString()
+                key to (initialEntries[key] ?: MyLessonEntry())
+            }
+        )
+    }
+    var activePos by remember(slots) {
+        mutableIntStateOf(slots.firstOrNull()?.position ?: 1)
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("$dayTitle — Saját órák") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Ha legalább egy órát kitöltesz erre a napra, az üresen hagyott órák nem jelennek meg az órarendben és a visszaszámlálóban.",
+                    fontSize = 12.sp,
+                    color = pal.muted
+                )
+                Text(
+                    text = "Gyorsválasztó ($activePos. órához):",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = pal.breakAccent
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    QUICK_SUBJECTS.forEach { subj ->
+                        Surface(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable {
+                                    val key = activePos.toString()
+                                    val cur = draft[key] ?: MyLessonEntry()
+                                    draft = draft + (key to cur.copy(subject = subj))
+                                },
+                            shape = CircleShape,
+                            color = pal.keyBg,
+                            border = BorderStroke(1.dp, pal.line)
+                        ) {
+                            Text(
+                                text = subj,
+                                color = pal.fg,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                }
+
+                slots.forEach { slot ->
+                    val key = slot.position.toString()
+                    val entry = draft[key] ?: MyLessonEntry()
+                    val isSelected = activePos == slot.position
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { activePos = slot.position },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (isSelected) pal.brandAccent.copy(alpha = 0.08f) else pal.keyBg.copy(alpha = 0.5f),
+                        border = BorderStroke(1.dp, if (isSelected) pal.brandAccent.copy(alpha = 0.55f) else pal.line)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "${slot.label} (${BellScheduleEngine.fmtHM(slot.startTime)}–${BellScheduleEngine.fmtHM(slot.endTime)})",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isSelected) pal.brandAccent else pal.fg
+                                )
+                                if (entry.subject.isNotBlank() || entry.room.isNotBlank()) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Törlés",
+                                        tint = pal.muted,
+                                        modifier = Modifier
+                                            .size(16.dp)
+                                            .clickable {
+                                                draft = draft + (key to MyLessonEntry())
+                                            }
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = entry.subject,
+                                    onValueChange = { v ->
+                                        activePos = slot.position
+                                        draft = draft + (key to entry.copy(subject = v.take(32)))
+                                    },
+                                    label = { Text("Tantárgy", fontSize = 11.sp) },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1.4f)
+                                )
+                                OutlinedTextField(
+                                    value = entry.room,
+                                    onValueChange = { v ->
+                                        activePos = slot.position
+                                        draft = draft + (key to entry.copy(room = v.take(16)))
+                                    },
+                                    label = { Text("Terem", fontSize = 11.sp) },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { onSave(emptyMap()) }) {
+                    Text("Nap ürítése", color = pal.lessonAccent)
+                }
+                TextButton(onClick = { onSave(draft) }) {
+                    Text("Mentés")
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Mégse")
+            }
+        }
+    )
+}
+
+@Composable
+private fun CustomScheduleDialog(
+    initialStart: String,
+    initialLessonMin: Int,
+    initialBreakMin: Int,
+    onDismiss: () -> Unit,
+    onSave: (startHM: String, lessonMin: Int, breakMin: Int) -> Unit
+) {
+    var startHM by remember { mutableStateOf(initialStart) }
+    var lessonMin by remember { mutableStateOf(initialLessonMin.toString()) }
+    var breakMin by remember { mutableStateOf(initialBreakMin.toString()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Egyedi csengetési rend") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Állíts be saját kezdést, órahosszt és szünetidőt azonnali visszaszámláláshoz.",
+                    fontSize = 12.sp
+                )
+                OutlinedTextField(
+                    value = startHM,
+                    onValueChange = { startHM = it },
+                    label = { Text("Első óra kezdete (pl. 08:00)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = lessonMin,
+                    onValueChange = { lessonMin = it.filter(Char::isDigit).take(2) },
+                    label = { Text("Óra hossza percben (pl. 40)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = breakMin,
+                    onValueChange = { breakMin = it.filter(Char::isDigit).take(2) },
+                    label = { Text("Szünet hossza percben (pl. 10)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                onSave(
+                    startHM,
+                    lessonMin.toIntOrNull() ?: 40,
+                    breakMin.toIntOrNull() ?: 10
+                )
+            }) {
+                Text("Alkalmaz")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Mégse")
+            }
+        }
+    )
 }
 
 @Composable

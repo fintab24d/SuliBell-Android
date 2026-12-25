@@ -12,6 +12,8 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -58,31 +60,40 @@ class SuliBellRepository(
     val communityDataFlow = cacheStore.communityDataFlow
     val interactiveDataFlow = cacheStore.interactiveDataFlow
 
-    suspend fun syncSchoolData(): Result<CachedSchoolBundle> {
-        return runCatching {
-            val schoolRow = supabase.postgrest["schools"]
-                .select(
-                    Columns.raw(
-                        "id, name, settings(*), schedules(*, lessons(*)), closed_days(day, reason), countdowns(*), announcements(*), schedule_dates(*), changes(*), menus(*)"
-                    )
-                ) {
-                    filter {
-                        eq("slug", BuildConfig.SCHOOL_SLUG)
+    suspend fun syncSchoolData(): Result<CachedSchoolBundle> = runCatching {
+        coroutineScope {
+            val schoolDeferred = async {
+                supabase.postgrest["schools"]
+                    .select(
+                        Columns.raw(
+                            "id, name, settings(*), schedules(*, lessons(*)), closed_days(day, reason), countdowns(*), announcements(*), schedule_dates(*), changes(*), menus(*)"
+                        )
+                    ) {
+                        filter {
+                            eq("slug", BuildConfig.SCHOOL_SLUG)
+                        }
+                        limit(1)
                     }
-                    limit(1)
-                }
-                .decodeList<SchoolRowDto>()
-                .firstOrNull()
-                ?: error("Az iskola adatai nem találhatók.")
+                    .decodeList<SchoolRowDto>()
+                    .firstOrNull()
+                    ?: error("Az iskola adatai nem találhatók.")
+            }
 
-            val discordSync = runCatching {
-                val resp = supabase.functions.invoke("discord-bridge") {
-                    contentType(ContentType.Application.Json)
-                    setBody(mapOf("action" to "sync"))
-                }
-                val parsed = json.decodeFromString<DiscordBridgeSyncResponse>(resp.bodyAsText())
-                if (parsed.ok) parsed else DiscordBridgeSyncResponse()
-            }.getOrDefault(DiscordBridgeSyncResponse())
+            val discordDeferred = async {
+                withTimeoutOrNull(3500L) {
+                    runCatching {
+                        val resp = supabase.functions.invoke("discord-bridge") {
+                            contentType(ContentType.Application.Json)
+                            setBody(mapOf("action" to "sync"))
+                        }
+                        val parsed = json.decodeFromString<DiscordBridgeSyncResponse>(resp.bodyAsText())
+                        if (parsed.ok) parsed else DiscordBridgeSyncResponse()
+                    }.getOrDefault(DiscordBridgeSyncResponse())
+                } ?: DiscordBridgeSyncResponse()
+            }
+
+            val schoolRow = schoolDeferred.await()
+            val discordSync = discordDeferred.await()
 
             val bundle = CachedSchoolBundle(
                 schoolId = schoolRow.id,
@@ -108,63 +119,73 @@ class SuliBellRepository(
     suspend fun syncCommunityData(schoolId: String, todayIso: String): Result<CachedCommunityData> {
         if (schoolId.isBlank()) return Result.failure(IllegalStateException("Nincs schoolId"))
         return runCatching {
-            val leaderboard = runCatching {
-                supabase.postgrest
-                    .rpc("get_arena_leaderboard", json.encodeToJsonElement(ArenaLeaderboardRpcRequest(schoolId, todayIso)).jsonObject)
-                    .decodeList<ArenaLeaderRowDto>()
-            }.getOrElse {
-                runCatching {
-                    supabase.postgrest["arena_scores"]
-                        .select(Columns.raw("player_id, player_name, mode, score, created_at")) {
-                            filter {
-                                eq("school_id", schoolId)
-                                eq("day", todayIso)
+            coroutineScope {
+                val leaderboardDef = async {
+                    runCatching {
+                        supabase.postgrest
+                            .rpc("get_arena_leaderboard", json.encodeToJsonElement(ArenaLeaderboardRpcRequest(schoolId, todayIso)).jsonObject)
+                            .decodeList<ArenaLeaderRowDto>()
+                    }.getOrElse {
+                        runCatching {
+                            supabase.postgrest["arena_scores"]
+                                .select(Columns.raw("player_id, player_name, mode, score, created_at")) {
+                                    filter {
+                                        eq("school_id", schoolId)
+                                        eq("day", todayIso)
+                                    }
+                                    order("score", Order.DESCENDING)
+                                    limit(50)
+                                }
+                                .decodeList<ArenaLeaderRowDto>()
+                        }.getOrDefault(emptyList())
+                    }
+                }
+
+                val championsDef = async {
+                    runCatching {
+                        supabase.postgrest
+                            .rpc("get_arena_champions", json.encodeToJsonElement(ArenaLeaderboardRpcRequest(schoolId, todayIso)).jsonObject)
+                            .decodeList<ChampionRpcRowDto>()
+                    }.getOrDefault(emptyList())
+                }
+
+                val directoryDef = async {
+                    runCatching {
+                        supabase.postgrest["player_profiles"]
+                            .select(Columns.raw("player_id, player_name, has_pin, roles, vip_tier")) {
+                                filter {
+                                    eq("school_id", schoolId)
+                                }
+                                limit(300)
                             }
-                            order("score", Order.DESCENDING)
-                            limit(50)
-                        }
-                        .decodeList<ArenaLeaderRowDto>()
-                }.getOrDefault(emptyList())
+                            .decodeList<PlayerProfileDirectoryRow>()
+                    }.getOrDefault(emptyList())
+                }
+
+                val supportersDef = async {
+                    runCatching {
+                        supabase.postgrest["supporters"]
+                            .select(Columns.raw("id, name, class_name, message, is_top_tier, created_at")) {
+                                filter {
+                                    eq("is_approved", true)
+                                }
+                                order("is_top_tier", Order.DESCENDING)
+                                order("created_at", Order.DESCENDING)
+                            }
+                            .decodeList<SupporterDto>()
+                    }.getOrDefault(emptyList())
+                }
+
+                val community = CachedCommunityData(
+                    leaderboard = leaderboardDef.await(),
+                    champions = championsDef.await(),
+                    directory = directoryDef.await(),
+                    supporters = supportersDef.await(),
+                    updatedAtMillis = System.currentTimeMillis()
+                )
+                cacheStore.saveCommunityData(community)
+                community
             }
-
-            val champions = runCatching {
-                supabase.postgrest
-                    .rpc("get_arena_champions", json.encodeToJsonElement(ArenaLeaderboardRpcRequest(schoolId, todayIso)).jsonObject)
-                    .decodeList<ChampionRpcRowDto>()
-            }.getOrDefault(emptyList())
-
-            val directory = runCatching {
-                supabase.postgrest["player_profiles"]
-                    .select(Columns.raw("player_id, player_name, has_pin, roles, vip_tier")) {
-                        filter {
-                            eq("school_id", schoolId)
-                        }
-                        limit(300)
-                    }
-                    .decodeList<PlayerProfileDirectoryRow>()
-            }.getOrDefault(emptyList())
-
-            val supporters = runCatching {
-                supabase.postgrest["supporters"]
-                    .select(Columns.raw("id, name, class_name, message, is_top_tier, created_at")) {
-                        filter {
-                            eq("is_approved", true)
-                        }
-                        order("is_top_tier", Order.DESCENDING)
-                        order("created_at", Order.DESCENDING)
-                    }
-                    .decodeList<SupporterDto>()
-            }.getOrDefault(emptyList())
-
-            val community = CachedCommunityData(
-                leaderboard = leaderboard,
-                champions = champions,
-                directory = directory,
-                supporters = supporters,
-                updatedAtMillis = System.currentTimeMillis()
-            )
-            cacheStore.saveCommunityData(community)
-            community
         }
     }
 
@@ -425,12 +446,41 @@ class SuliBellRepository(
     }
 
     private suspend fun syncRemoteAdventDays(advent: SyncedAdventDto?) {
-        val remoteDays = advent?.openedDays?.filter { it in 1..26 }.orEmpty()
-        if (remoteDays.isEmpty()) return
+        if (advent == null) return
+        val remoteDays = advent.openedDays.filter { it in 1..26 }
         val prefs = cacheStore.appPreferencesFlow.first()
         val merged = (prefs.adventOpenedDays + remoteDays).distinct().sorted()
-        if (merged != prefs.adventOpenedDays) {
-            cacheStore.saveAppPreferences(prefs.copy(adventOpenedDays = merged))
+        val nextPrefs = prefs.copy(
+            adventOpenedDays = merged,
+            snowEffectEnabled = advent.snowEnabled,
+            santaFrameEnabled = advent.santaFrameEnabled
+        )
+        if (nextPrefs != prefs) {
+            cacheStore.saveAppPreferences(nextPrefs)
+        }
+    }
+
+    suspend fun syncSeasonalPrefsToAccount(schoolId: String, prefs: AppPreferencesState) {
+        val session = cacheStore.userSessionFlow.first()
+        if (!session.isLoggedIn || schoolId.isBlank()) return
+        runCatching {
+            val patchJson = JsonObject(
+                mapOf(
+                    "advent" to json.encodeToJsonElement(
+                        SyncedAdventDto(
+                            openedDays = prefs.adventOpenedDays,
+                            snowEnabled = prefs.snowEffectEnabled,
+                            santaFrameEnabled = prefs.santaFrameEnabled
+                        )
+                    )
+                )
+            )
+            supabase.postgrest.rpc(
+                "save_player_account_data",
+                json.encodeToJsonElement(
+                    SaveAccountPatchRpcRequest(schoolId, session.playerId, session.sessionToken, patchJson)
+                ).jsonObject
+            )
         }
     }
 
@@ -441,42 +491,60 @@ class SuliBellRepository(
     ): Result<CachedInteractiveData> {
         if (schoolId.isBlank()) return Result.failure(IllegalStateException("Nincs schoolId"))
         return runCatching {
-            val prev = cacheStore.interactiveDataFlow.first()
+            coroutineScope {
+                val prev = cacheStore.interactiveDataFlow.first()
 
-            val activePoll = runCatching {
-                supabase.postgrest["polls"]
-                    .select(Columns.raw("id, question, options")) {
-                        filter {
-                            eq("school_id", schoolId)
-                            eq("active", true)
-                        }
-                        limit(1)
+                val pollAndCountsDef = async {
+                    val activePoll = runCatching {
+                        supabase.postgrest["polls"]
+                            .select(Columns.raw("id, question, options")) {
+                                filter {
+                                    eq("school_id", schoolId)
+                                    eq("active", true)
+                                }
+                                limit(1)
+                            }
+                            .decodeList<PollDto>()
+                            .firstOrNull()
+                    }.getOrNull()
+
+                    val pollCounts = if (activePoll != null) {
+                        runCatching {
+                            supabase.postgrest
+                                .rpc("poll_counts", json.encodeToJsonElement(PollCountsRpcRequest(activePoll.id)).jsonObject)
+                                .decodeAs<List<Int>>()
+                        }.getOrDefault(prev.pollCounts)
+                    } else {
+                        emptyList()
                     }
-                    .decodeList<PollDto>()
-                    .firstOrNull()
-            }.getOrNull()
+                    activePoll to pollCounts
+                }
 
-            val pollCounts = if (activePoll != null) {
-                runCatching {
-                    supabase.postgrest
-                        .rpc("poll_counts", json.encodeToJsonElement(PollCountsRpcRequest(activePoll.id)).jsonObject)
-                        .decodeAs<List<Int>>()
-                }.getOrDefault(prev.pollCounts)
-            } else {
-                emptyList()
-            }
+                val jukeboxRowsDef = async {
+                    runCatching {
+                        supabase.postgrest
+                            .rpc("get_jukebox_state", json.encodeToJsonElement(JukeboxStateRpcRequest(schoolId, todayIso)).jsonObject)
+                            .decodeList<JukeboxRowDto>()
+                    }.getOrElse {
+                        runCatching {
+                            supabase.postgrest
+                                .rpc("get_jukebox_songs", json.encodeToJsonElement(JukeboxStateRpcRequest(schoolId, todayIso)).jsonObject)
+                                .decodeList<JukeboxRowDto>()
+                        }.getOrDefault(emptyList())
+                    }
+                }
 
-            val jukeboxRows = runCatching {
-                supabase.postgrest
-                    .rpc("get_jukebox_state", json.encodeToJsonElement(JukeboxStateRpcRequest(schoolId, todayIso)).jsonObject)
-                    .decodeList<JukeboxRowDto>()
-            }.getOrElse {
-                runCatching {
-                    supabase.postgrest
-                        .rpc("get_jukebox_songs", json.encodeToJsonElement(JukeboxStateRpcRequest(schoolId, todayIso)).jsonObject)
-                        .decodeList<JukeboxRowDto>()
-                }.getOrDefault(emptyList())
-            }
+                val remoteVibesDef = async {
+                    runCatching {
+                        supabase.postgrest
+                            .rpc("get_vibe_counts", json.encodeToJsonElement(ArenaLeaderboardRpcRequest(schoolId, todayIso)).jsonObject)
+                            .decodeList<VibeCountRowDto>()
+                    }.getOrDefault(emptyList())
+                }
+
+                val (activePoll, pollCounts) = pollAndCountsDef.await()
+                val jukeboxRows = jukeboxRowsDef.await()
+                val remoteVibes = remoteVibesDef.await()
 
             val deletedIds = mutableSetOf<String>()
             val dbApproved = mutableListOf<SongWishItem>()
@@ -539,12 +607,6 @@ class SuliBellRepository(
             )
             val sortedPending = dbPending.sortedBy { it.sortTimestampMs }
 
-            val remoteVibes = runCatching {
-                supabase.postgrest
-                    .rpc("get_vibe_counts", json.encodeToJsonElement(ArenaLeaderboardRpcRequest(schoolId, todayIso)).jsonObject)
-                    .decodeList<VibeCountRowDto>()
-            }.getOrDefault(emptyList())
-
             val mergedVibes = if (prev.vibeDay == todayIso) prev.vibeCounts.toMutableMap() else mutableMapOf()
             for (row in remoteVibes) {
                 if (row.vibe.isNotBlank()) {
@@ -565,6 +627,7 @@ class SuliBellRepository(
             )
             cacheStore.saveInteractiveData(updated)
             updated
+            }
         }
     }
 

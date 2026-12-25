@@ -1,5 +1,6 @@
 package com.sulibell.app.domain
 
+import com.sulibell.app.data.AppPreferencesState
 import com.sulibell.app.data.CachedSchoolBundle
 import com.sulibell.app.data.ClosedDayDto
 import com.sulibell.app.data.DayChangeDto
@@ -92,12 +93,118 @@ object BellScheduleEngine {
         )
     )
 
+    val shortened35Schedule: ScheduleDto by lazy {
+        val starts = listOf(8 * 60, 8 * 60 + 45, 9 * 60 + 30, 10 * 60 + 20, 11 * 60 + 5, 11 * 60 + 50, 12 * 60 + 35)
+        val lessons = starts.mapIndexed { idx, sMin ->
+            val eMin = sMin + 35
+            LessonDto(
+                id = "short35-${idx + 1}",
+                label = "${idx + 1}. óra",
+                startTime = fmtMinutesAsHms(sMin),
+                endTime = fmtMinutesAsHms(eMin),
+                position = idx + 1
+            )
+        }
+        ScheduleDto(
+            id = "preset-short-35",
+            name = "Rövidített csengetési rend (35 p)",
+            weekdays = listOf(1, 2, 3, 4, 5),
+            isDefault = true,
+            lessons = lessons
+        )
+    }
+
+    fun buildCustomSchedule(
+        startHM: String,
+        lessonMinutes: Int,
+        breakMinutes: Int,
+        lessonCount: Int = 7
+    ): ScheduleDto {
+        val lMin = lessonMinutes.coerceIn(15, 90)
+        val bMin = breakMinutes.coerceIn(5, 45)
+        val parts = startHM.trim().split(":")
+        val h = parts.getOrNull(0)?.toIntOrNull()?.coerceIn(6, 14) ?: 8
+        val m = parts.getOrNull(1)?.toIntOrNull()?.coerceIn(0, 59) ?: 0
+        var cursorMin = h * 60 + m
+        val lessons = (1..lessonCount).map { pos ->
+            val s = cursorMin
+            val e = s + lMin
+            cursorMin = e + bMin
+            LessonDto(
+                id = "custom-$pos",
+                label = "$pos. óra",
+                startTime = fmtMinutesAsHms(s),
+                endTime = fmtMinutesAsHms(e),
+                position = pos
+            )
+        }
+        return ScheduleDto(
+            id = "preset-custom",
+            name = "Egyedi rend (${lMin}p / ${bMin}p)",
+            weekdays = listOf(1, 2, 3, 4, 5),
+            isDefault = true,
+            lessons = lessons
+        )
+    }
+
+    private fun fmtMinutesAsHms(totalMinutes: Int): String {
+        val h = (totalMinutes / 60).coerceIn(0, 23)
+        val m = (totalMinutes % 60).coerceIn(0, 59)
+        return String.format(Locale.US, "%02d:%02d:00", h, m)
+    }
+
     private val huLocale = Locale.forLanguageTag("hu-HU")
     private val weekdayFormatter = DateTimeFormatter.ofPattern("EEEE", huLocale)
     private val dateMonthDayFormatter = DateTimeFormatter.ofPattern("MMM d., EEEE", huLocale)
 
     fun effectiveSchedules(bundle: CachedSchoolBundle): List<ScheduleDto> {
         return bundle.schedules.takeIf { it.isNotEmpty() } ?: defaultSchedules
+    }
+
+    fun resolveScheduleForDate(
+        date: LocalDate,
+        bundle: CachedSchoolBundle,
+        prefs: AppPreferencesState = AppPreferencesState()
+    ): ScheduleDto? {
+        val weekday = date.dayOfWeek.value
+        val mode = prefs.scheduleOverrideMode.trim()
+        if (weekday <= 5) {
+            when {
+                mode == "short_35" -> return shortened35Schedule
+                mode == "custom" -> return buildCustomSchedule(
+                    startHM = prefs.customStartHourMinute,
+                    lessonMinutes = prefs.customLessonMinutes,
+                    breakMinutes = prefs.customBreakMinutes
+                )
+                mode.startsWith("sch:") -> {
+                    val targetId = mode.removePrefix("sch:")
+                    effectiveSchedules(bundle).firstOrNull { it.id == targetId }?.let { return it }
+                }
+            }
+        }
+        return scheduleForDate(date, effectiveSchedules(bundle), bundle.scheduleDates)
+    }
+
+    fun hasPersonalEntry(entry: MyLessonEntry?): Boolean {
+        return entry != null && (entry.subject.isNotBlank() || entry.room.isNotBlank())
+    }
+
+    fun onlyMyLessons(
+        lessons: List<LessonDto>,
+        weekday: Int,
+        mySchedule: MyScheduleMap
+    ): List<LessonDto> {
+        val weekdayMap = mySchedule[weekday.toString()].orEmpty()
+        val mine = lessons.filter { hasPersonalEntry(weekdayMap[it.position.toString()]) }
+        return if (mine.isNotEmpty()) mine else lessons
+    }
+
+    fun rawLessonsForDate(
+        date: LocalDate,
+        bundle: CachedSchoolBundle,
+        prefs: AppPreferencesState = AppPreferencesState()
+    ): List<LessonDto> {
+        return resolveScheduleForDate(date, bundle, prefs)?.lessons?.sortedBy { it.position }.orEmpty()
     }
 
     fun zoneId(bundle: CachedSchoolBundle): ZoneId {
@@ -244,7 +351,8 @@ object BellScheduleEngine {
     fun computeSnapshot(
         nowMillis: Long,
         bundle: CachedSchoolBundle,
-        mySchedule: MyScheduleMap = emptyMap()
+        mySchedule: MyScheduleMap = emptyMap(),
+        prefs: AppPreferencesState = AppPreferencesState()
     ): BellSnapshot {
         val zone = zoneId(bundle)
         val zdt = Instant.ofEpochMilli(nowMillis).atZone(zone)
@@ -255,9 +363,13 @@ object BellScheduleEngine {
 
         val schedules = effectiveSchedules(bundle)
         val closedEntry = bundle.closedDays.firstOrNull { it.day == todayIso }
-        val schedule = scheduleForDate(today, schedules, bundle.scheduleDates)
+        val schedule = resolveScheduleForDate(today, bundle, prefs)
         val dayChanges = bundle.changes.filter { it.day == todayIso }
-        val allLessons = schedule?.lessons?.sortedBy { it.position }.orEmpty()
+        val allLessons = onlyMyLessons(
+            schedule?.lessons?.sortedBy { it.position }.orEmpty(),
+            weekday,
+            mySchedule
+        )
         val maxPos = allLessons.maxOfOrNull { it.position } ?: 0
 
         val weekdayMap = mySchedule[weekday.toString()].orEmpty()
@@ -406,21 +518,21 @@ object BellScheduleEngine {
         date: LocalDate,
         nowMillis: Long,
         bundle: CachedSchoolBundle,
-        mySchedule: MyScheduleMap = emptyMap()
+        mySchedule: MyScheduleMap = emptyMap(),
+        prefs: AppPreferencesState = AppPreferencesState()
     ): Pair<String, List<ResolvedDayLesson>> {
         val zone = zoneId(bundle)
         val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
         val nowSecs = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalTime().toSecondOfDay()
         val isToday = date == today
 
-        val schedules = effectiveSchedules(bundle)
-        val schedule = scheduleForDate(date, schedules, bundle.scheduleDates)
+        val schedule = resolveScheduleForDate(date, bundle, prefs)
             ?: return ("Nincs csengetési rend" to emptyList())
 
         val dayIso = date.toString()
         val weekday = date.dayOfWeek.value
         val dayChanges = bundle.changes.filter { it.day == dayIso }
-        val sorted = schedule.lessons.sortedBy { it.position }
+        val sorted = onlyMyLessons(schedule.lessons.sortedBy { it.position }, weekday, mySchedule)
         val maxPos = sorted.maxOfOrNull { it.position } ?: 0
         val weekdayMap = mySchedule[weekday.toString()].orEmpty()
 
@@ -460,20 +572,20 @@ object BellScheduleEngine {
     fun nextUpcomingBellForAlarm(
         nowMillis: Long,
         bundle: CachedSchoolBundle,
-        mySchedule: MyScheduleMap = emptyMap()
+        mySchedule: MyScheduleMap = emptyMap(),
+        prefs: AppPreferencesState = AppPreferencesState()
     ): UpcomingBellAlarm? {
         val zone = zoneId(bundle)
         val zdt = Instant.ofEpochMilli(nowMillis).atZone(zone)
         val today = zdt.toLocalDate()
-        val schedules = effectiveSchedules(bundle)
 
         for (offset in 0..30) {
             val d = today.plusDays(offset.toLong())
             val iso = d.toString()
             if (bundle.closedDays.any { it.day == iso }) continue
-            val sch = scheduleForDate(d, schedules, bundle.scheduleDates) ?: continue
+            val sch = resolveScheduleForDate(d, bundle, prefs) ?: continue
             val dayChanges = bundle.changes.filter { it.day == iso }
-            val sorted = sch.lessons.sortedBy { it.position }
+            val sorted = onlyMyLessons(sch.lessons.sortedBy { it.position }, d.dayOfWeek.value, mySchedule)
             val maxPos = sorted.maxOfOrNull { it.position } ?: 0
             val weekdayMap = mySchedule[d.dayOfWeek.value.toString()].orEmpty()
             val active = sorted.filter { !isLessonCancelled(it, dayChanges, weekdayMap[it.position.toString()], maxPos) }
@@ -501,7 +613,7 @@ object BellScheduleEngine {
                             triggerEpochMillis = endMillis,
                             kind = BellEventKind.BELL_OUT,
                             lessonLabel = customLabel,
-                            timeText = fmtHM(lesson.endTime)
+                            timeText = fmtMinutesSafeHm(lesson.endTime)
                         )
                     )
                 }
@@ -511,4 +623,42 @@ object BellScheduleEngine {
         }
         return null
     }
+
+    fun nextUpcomingBellInForAlarm(
+        nowMillis: Long,
+        bundle: CachedSchoolBundle,
+        mySchedule: MyScheduleMap = emptyMap(),
+        prefs: AppPreferencesState = AppPreferencesState()
+    ): UpcomingBellAlarm? {
+        val zone = zoneId(bundle)
+        val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+
+        for (offset in 0..30) {
+            val d = today.plusDays(offset.toLong())
+            val iso = d.toString()
+            if (bundle.closedDays.any { it.day == iso }) continue
+            val sch = resolveScheduleForDate(d, bundle, prefs) ?: continue
+            val dayChanges = bundle.changes.filter { it.day == iso }
+            val sorted = onlyMyLessons(sch.lessons.sortedBy { it.position }, d.dayOfWeek.value, mySchedule)
+            val maxPos = sorted.maxOfOrNull { it.position } ?: 0
+            val weekdayMap = mySchedule[d.dayOfWeek.value.toString()].orEmpty()
+            val active = sorted.filter { !isLessonCancelled(it, dayChanges, weekdayMap[it.position.toString()], maxPos) }
+            for (lesson in active) {
+                val startMillis = instantFor(d, toSec(lesson.startTime), zone)
+                if (startMillis > nowMillis + 500L) {
+                    val customLabel = weekdayMap[lesson.position.toString()]?.subject?.trim()
+                        ?.takeIf { it.isNotEmpty() } ?: lesson.label
+                    return UpcomingBellAlarm(
+                        triggerEpochMillis = startMillis,
+                        kind = BellEventKind.BELL_IN,
+                        lessonLabel = customLabel,
+                        timeText = fmtHM(lesson.startTime)
+                    )
+                }
+            }
+        }
+        return null
+    }
+
+    private fun fmtMinutesSafeHm(timeStr: String): String = fmtHM(timeStr)
 }

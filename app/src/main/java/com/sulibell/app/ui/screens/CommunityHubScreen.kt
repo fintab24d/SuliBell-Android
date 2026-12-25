@@ -60,6 +60,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -81,8 +82,11 @@ import com.sulibell.app.domain.AdventCatalog
 import com.sulibell.app.domain.AdventDoorItem
 import com.sulibell.app.domain.BellPhase
 import com.sulibell.app.domain.JukeboxValidator
+import com.sulibell.app.ui.LiveTickerState
 import com.sulibell.app.ui.MainUiState
 import com.sulibell.app.ui.components.ActivePollCard
+import com.sulibell.app.ui.components.HexCicaMascot
+import com.sulibell.app.ui.components.HexMood
 import com.sulibell.app.ui.components.MiniBellStatusBar
 import com.sulibell.app.ui.components.SchoolVibeCard
 import com.sulibell.app.ui.components.SectionTag
@@ -98,6 +102,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun CommunityHubScreen(
     state: MainUiState,
+    tickerState: State<LiveTickerState>,
     selectedSubTab: Int,
     onSelectSubTab: (Int) -> Unit,
     onRefresh: () -> Unit,
@@ -120,7 +125,7 @@ fun CommunityHubScreen(
 
     Column(modifier = modifier.fillMaxSize()) {
         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-            MiniBellStatusBar(snapshot = state.snapshot, personalCurrent = personalCurrent)
+            MiniBellStatusBar(snapshot = tickerState.value.snapshot, personalCurrent = personalCurrent)
             Spacer(modifier = Modifier.height(10.dp))
             SuliBellSegmentedTabs(
                 tabs = listOf("Zenekérés", "Szavazás", "AI & Ötlet"),
@@ -387,13 +392,21 @@ private fun JukeboxTabContent(
 
         if (isWeekend) {
             SuliBellCard {
-                SectionTag(text = "Szüneti Zenegép", dotColor = pal.breakAccent)
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "🛌 Hétvégén a zenebeküldés és a szüneti lejátszás szünetel — hétfőn az első szünettel újra indul!",
-                    color = pal.muted,
-                    fontSize = 13.sp
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    HexCicaMascot(mood = HexMood.RADIO, size = 46.dp)
+                    Column(modifier = Modifier.weight(1f)) {
+                        SectionTag(text = "Szüneti Zenegép", dotColor = pal.breakAccent)
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Hétvégén a zenebeküldés és a szüneti lejátszás szünetel — hétfőn az első szünettel újra indul!",
+                            color = pal.muted,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
             }
             return@Column
         }
@@ -989,13 +1002,18 @@ private fun AiAssistantCard(
     SuliBellCard {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = pal.breakAccent, modifier = Modifier.size(18.dp))
-            SectionTag(text = "SuliBell AI Asszisztens", dotColor = pal.breakAccent)
+            HexCicaMascot(
+                mood = if (state.askBusy) HexMood.THINK else HexMood.WAVE,
+                size = 42.dp
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                SectionTag(text = "SuliBell AI Asszisztens", dotColor = pal.breakAccent)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text("Kérdezz a csengetésről, ebédről vagy változásokról!", color = pal.muted, fontSize = 12.sp)
+            }
         }
-        Spacer(modifier = Modifier.height(6.dp))
-        Text("Kérdezz a csengetésről, ebédről vagy változásokról!", color = pal.muted, fontSize = 12.sp)
         Spacer(modifier = Modifier.height(10.dp))
 
         if (state.askMessages.isEmpty()) {

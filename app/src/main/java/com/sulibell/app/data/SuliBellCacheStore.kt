@@ -26,6 +26,9 @@ class SuliBellCacheStore(private val context: Context) {
         private const val FAST_BUNDLE_KEY = "bundle"
         private const val FAST_SCHEDULE_KEY = "my_schedule"
         private const val FAST_PREFS_KEY = "prefs"
+        private const val FAST_SESSION_KEY = "session"
+        private const val FAST_COMMUNITY_KEY = "community"
+        private const val FAST_INTERACTIVE_KEY = "interactive"
     }
 
     private val json = SupabaseProvider.json
@@ -86,6 +89,7 @@ class SuliBellCacheStore(private val context: Context) {
         fastPrefs.edit()
             .putString("anon_player_id", safeSession.playerId)
             .putString(FAST_SCHEDULE_KEY, schedEncoded)
+            .putString(FAST_SESSION_KEY, encoded)
             .apply()
         context.suliBellDataStore.edit { it[KEY_USER_SESSION] = encoded }
     }
@@ -98,15 +102,17 @@ class SuliBellCacheStore(private val context: Context) {
 
     suspend fun saveCommunityData(data: CachedCommunityData) {
         val encoded = json.encodeToString(data)
+        fastPrefs.edit().putString(FAST_COMMUNITY_KEY, encoded).apply()
         context.suliBellDataStore.edit { it[KEY_COMMUNITY] = encoded }
     }
 
     suspend fun saveInteractiveData(data: CachedInteractiveData) {
         val encoded = json.encodeToString(data)
+        fastPrefs.edit().putString(FAST_INTERACTIVE_KEY, encoded).apply()
         context.suliBellDataStore.edit { it[KEY_INTERACTIVE] = encoded }
     }
 
-    // Fast synchronous readers for AppWidgetProvider & BroadcastReceiver
+    // Fast synchronous readers for AppWidgetProvider, BroadcastReceiver, and Frame-1 startup
     fun readFastBundle(): CachedSchoolBundle {
         val raw = fastPrefs.getString(FAST_BUNDLE_KEY, null) ?: return CachedSchoolBundle()
         return runCatching { json.decodeFromString<CachedSchoolBundle>(raw) }.getOrDefault(CachedSchoolBundle())
@@ -120,5 +126,21 @@ class SuliBellCacheStore(private val context: Context) {
     fun readFastPreferences(): AppPreferencesState {
         val raw = fastPrefs.getString(FAST_PREFS_KEY, null) ?: return AppPreferencesState()
         return runCatching { json.decodeFromString<AppPreferencesState>(raw) }.getOrDefault(AppPreferencesState())
+    }
+
+    fun readFastSession(): UserSessionState {
+        val raw = fastPrefs.getString(FAST_SESSION_KEY, null)
+        val decoded = raw?.let { runCatching { json.decodeFromString<UserSessionState>(it) }.getOrNull() }
+        return decoded ?: UserSessionState(playerId = ensureOrCreatePlayerId())
+    }
+
+    fun readFastCommunity(): CachedCommunityData {
+        val raw = fastPrefs.getString(FAST_COMMUNITY_KEY, null) ?: return CachedCommunityData()
+        return runCatching { json.decodeFromString<CachedCommunityData>(raw) }.getOrDefault(CachedCommunityData())
+    }
+
+    fun readFastInteractive(): CachedInteractiveData {
+        val raw = fastPrefs.getString(FAST_INTERACTIVE_KEY, null) ?: return CachedInteractiveData()
+        return runCatching { json.decodeFromString<CachedInteractiveData>(raw) }.getOrDefault(CachedInteractiveData())
     }
 }

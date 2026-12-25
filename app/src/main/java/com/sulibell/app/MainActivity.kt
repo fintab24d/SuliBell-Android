@@ -31,18 +31,22 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.State
 import androidx.core.content.ContextCompat
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sulibell.app.data.SuliBellThemeId
+import com.sulibell.app.ui.LiveTickerState
 import com.sulibell.app.ui.MainUiState
 import com.sulibell.app.ui.MainViewModel
 import com.sulibell.app.ui.components.SuliBellBackdrop
@@ -68,6 +72,7 @@ class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -76,6 +81,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
+            val tickerState = viewModel.tickerState.collectAsStateWithLifecycle()
             val context = LocalContext.current
 
             val isLight = state.effectiveThemeId == SuliBellThemeId.LIGHT ||
@@ -107,6 +113,7 @@ class MainActivity : ComponentActivity() {
             SuliBellTheme(themeId = state.effectiveThemeId) {
                 SuliBellRootScreen(
                     state = state,
+                    tickerState = tickerState,
                     viewModel = viewModel
                 )
             }
@@ -130,6 +137,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun SuliBellRootScreen(
     state: MainUiState,
+    tickerState: State<LiveTickerState>,
     viewModel: MainViewModel
 ) {
     val context = LocalContext.current
@@ -152,10 +160,35 @@ private fun SuliBellRootScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    var pendingNotificationAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
-        viewModel.setNotificationsEnabled(granted)
+        if (granted) {
+            pendingNotificationAction?.invoke()
+        } else {
+            viewModel.setNotificationsEnabled(false)
+            viewModel.setOngoingNotificationEnabled(false)
+            viewModel.setMuteReminderEnabled(false)
+        }
+        pendingNotificationAction = null
+    }
+
+    fun runWithNotificationPermission(action: () -> Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (granted) {
+                action()
+            } else {
+                pendingNotificationAction = action
+                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        } else {
+            action()
+        }
     }
 
     SuliBellBackdrop(
@@ -181,11 +214,13 @@ private fun SuliBellRootScreen(
                 when (selectedTabIndex) {
                     0 -> CountdownScreen(
                         state = state,
+                        tickerState = tickerState,
                         onRefresh = { viewModel.refreshAll(initial = false) },
                         onVotePoll = viewModel::voteOnPoll,
                         onSendVibe = viewModel::sendVibe,
                         onOpenAdventDoor = viewModel::openAdventDoor,
                         onApplyTheme = viewModel::setTheme,
+                        onResetScheduleOverride = { viewModel.setScheduleOverrideMode("auto") },
                         onOpenCommunityTab = { subTab ->
                             communitySubTabIndex = subTab
                             selectedTabIndex = 2
@@ -194,11 +229,16 @@ private fun SuliBellRootScreen(
 
                     1 -> ScheduleScreen(
                         state = state,
-                        onSavePersonalLesson = viewModel::savePersonalLesson
+                        tickerState = tickerState,
+                        onSavePersonalLesson = viewModel::savePersonalLesson,
+                        onSavePersonalDaySchedule = viewModel::savePersonalDaySchedule,
+                        onSelectScheduleMode = viewModel::setScheduleOverrideMode,
+                        onSaveCustomSchedule = viewModel::setCustomScheduleConfig
                     )
 
                     2 -> CommunityHubScreen(
                         state = state,
+                        tickerState = tickerState,
                         selectedSubTab = communitySubTabIndex,
                         onSelectSubTab = { communitySubTabIndex = it },
                         onRefresh = { viewModel.refreshAll(initial = false) },
@@ -216,6 +256,7 @@ private fun SuliBellRootScreen(
 
                     3 -> LeaderboardProfileScreen(
                         state = state,
+                        tickerState = tickerState,
                         onLoginWithPin = viewModel::loginWithPin,
                         onRegisterProfile = viewModel::registerOrSaveProfile,
                         onVerifyTwoFa = viewModel::verifyTwoFaCode,
@@ -228,26 +269,23 @@ private fun SuliBellRootScreen(
 
                     4 -> SettingsScreen(
                         state = state,
+                        tickerState = tickerState,
                         onToggleNotifications = { wantEnable ->
-                            if (!wantEnable) {
-                                viewModel.setNotificationsEnabled(false)
-                            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                val granted = ContextCompat.checkSelfPermission(
-                                    context,
-                                    Manifest.permission.POST_NOTIFICATIONS
-                                ) == PackageManager.PERMISSION_GRANTED
-                                if (granted) {
-                                    viewModel.setNotificationsEnabled(true)
-                                } else {
-                                    notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                }
-                            } else {
-                                viewModel.setNotificationsEnabled(true)
-                            }
+                            if (!wantEnable) viewModel.setNotificationsEnabled(false)
+                            else runWithNotificationPermission { viewModel.setNotificationsEnabled(true) }
                         },
                         onSelectLeadMinutes = viewModel::setLeadMinutes,
                         onSelectAlertMode = viewModel::setAlertMode,
                         onToggleInAppHaptics = viewModel::setInAppBellHaptics,
+                        onToggleOngoingNotification = { wantEnable ->
+                            if (!wantEnable) viewModel.setOngoingNotificationEnabled(false)
+                            else runWithNotificationPermission { viewModel.setOngoingNotificationEnabled(true) }
+                        },
+                        onToggleMuteReminder = { wantEnable ->
+                            if (!wantEnable) viewModel.setMuteReminderEnabled(false)
+                            else runWithNotificationPermission { viewModel.setMuteReminderEnabled(true) }
+                        },
+                        onSelectMuteReminderLeadMinutes = viewModel::setMuteReminderLeadMinutes,
                         onSelectTheme = viewModel::setTheme,
                         onToggleHolidayAutoTheme = viewModel::setHolidayAutoTheme,
                         onToggleSnowEffect = viewModel::setSnowEffectEnabled,

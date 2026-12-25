@@ -62,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -149,42 +150,47 @@ fun SuliBellBackdrop(
             .fillMaxSize()
             .background(pal.bg)
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            // Subtle 28dp notebook grid (matches body background-size: 28px 28px)
-            val stepPx = 28.dp.toPx()
-            var x = 0f
-            while (x < size.width) {
-                drawLine(
-                    color = pal.grid,
-                    start = Offset(x, 0f),
-                    end = Offset(x, size.height),
-                    strokeWidth = 1f
-                )
-                x += stepPx
-            }
-            var y = 0f
-            while (y < size.height) {
-                drawLine(
-                    color = pal.grid,
-                    start = Offset(0f, y),
-                    end = Offset(size.width, y),
-                    strokeWidth = 1f
-                )
-                y += stepPx
-            }
-
-            // Ambient phase radial glow (matches body::before)
-            if (glowColor != Color.Transparent) {
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(glowColor, Color.Transparent),
-                        center = Offset(size.width * 0.28f, size.height * 0.22f),
-                        radius = size.maxDimension * 0.65f
-                    )
-                )
-            }
-
-            if (showSnow) {
+        Spacer(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val stepPx = 28.dp.toPx()
+                    val glowBrush = if (glowColor != Color.Transparent) {
+                        Brush.radialGradient(
+                            colors = listOf(glowColor, Color.Transparent),
+                            center = Offset(size.width * 0.28f, size.height * 0.22f),
+                            radius = size.maxDimension * 0.65f
+                        )
+                    } else null
+                    onDrawBehind {
+                        var x = 0f
+                        while (x < size.width) {
+                            drawLine(
+                                color = pal.grid,
+                                start = Offset(x, 0f),
+                                end = Offset(x, size.height),
+                                strokeWidth = 1f
+                            )
+                            x += stepPx
+                        }
+                        var y = 0f
+                        while (y < size.height) {
+                            drawLine(
+                                color = pal.grid,
+                                start = Offset(0f, y),
+                                end = Offset(size.width, y),
+                                strokeWidth = 1f
+                            )
+                            y += stepPx
+                        }
+                        if (glowBrush != null) {
+                            drawRect(brush = glowBrush)
+                        }
+                    }
+                }
+        )
+        if (showSnow) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
                 val flakeColor = if (pal.isDark) Color.White.copy(alpha = 0.42f) else Color(0xFF94A3B8).copy(alpha = 0.45f)
                 snowFlakes.forEach { flake ->
                     val yFrac = (flake.yOffset + snowTick * flake.speed) % 1f
@@ -480,6 +486,32 @@ fun SectionTag(
 }
 
 @Composable
+fun SuliBellLogoBadge(
+    size: Dp = 40.dp,
+    accent: Color = LocalSuliBellPalette.current.brandAccent,
+    modifier: Modifier = Modifier
+) {
+    val pal = LocalSuliBellPalette.current
+    Surface(
+        modifier = modifier.size(size),
+        shape = RoundedCornerShape(12.dp),
+        color = pal.keyBg,
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.42f))
+    ) {
+        Box(
+            modifier = Modifier.padding(5.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Image(
+                painter = painterResource(id = R.drawable.sulibell_logo),
+                contentDescription = "SuliBell logó",
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    }
+}
+
+@Composable
 fun SuliBellBentoHeader(
     schoolName: String,
     dateLabel: String,
@@ -492,6 +524,7 @@ fun SuliBellBentoHeader(
 ) {
     val pal = LocalSuliBellPalette.current
     val badgeAccent = if (isHoliday) Color(0xFF2ECC71) else pal.brandAccent
+    val colonDim = (clockText.lastOrNull()?.digitToIntOrNull() ?: 0) % 2 == 1
     SuliBellCard(modifier = modifier) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -503,21 +536,7 @@ fun SuliBellBentoHeader(
                 horizontalArrangement = Arrangement.spacedBy(11.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                Surface(
-                    modifier = Modifier.size(40.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    color = badgeAccent.copy(alpha = 0.15f),
-                    border = BorderStroke(1.dp, badgeAccent.copy(alpha = 0.40f))
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.NotificationsActive,
-                            contentDescription = "SuliBell",
-                            tint = badgeAccent,
-                            modifier = Modifier.size(21.dp)
-                        )
-                    }
-                }
+                SuliBellLogoBadge(size = 40.dp, accent = badgeAccent)
                 Column {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -619,7 +638,7 @@ fun SuliBellBentoHeader(
             modifier = Modifier.fillMaxWidth(),
             contentAlignment = Alignment.Center
         ) {
-            NeonGlassClockBox(clockText = clockText)
+            NeonGlassClockBox(clockText = clockText, colonDim = colonDim)
         }
     }
 }
@@ -726,20 +745,16 @@ fun NeonDigits(
     digitSlotWidth: Dp,
     colonSlotWidth: Dp,
     isSoon: Boolean = false,
+    colonDim: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val pal = LocalSuliBellPalette.current
     val dc = if (isSoon) pal.lessonAccent else neonColor
     val coreInk = if (pal.isDark) lerp(Color.White, dc, 0.30f) else lerp(Color.Black, dc, 0.55f)
+    val colonAlpha = if (colonDim) 0.42f else 0.92f
 
-    val pulse = rememberInfiniteTransition(label = "neonDigits")
-    val colonAlpha by pulse.animateFloat(
-        initialValue = 0.88f,
-        targetValue = 0.35f,
-        animationSpec = infiniteRepeatable(tween(500), RepeatMode.Reverse),
-        label = "colonBlink"
-    )
     val soonAlpha = if (isSoon) {
+        val pulse = rememberInfiniteTransition(label = "neonSoon")
         pulse.animateFloat(
             initialValue = 1f,
             targetValue = 0.55f,
@@ -818,20 +833,13 @@ private val NEON_HUE_STOPS = listOf(
 @Composable
 fun NeonGlassClockBox(
     clockText: String,
+    colonDim: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val pal = LocalSuliBellPalette.current
-    val hueTransition = rememberInfiniteTransition(label = "neonHue")
-    val hueFrac by hueTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 12_000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "hueFrac"
-    )
-    val scaled = hueFrac * (NEON_HUE_STOPS.size - 1)
+    val secValue = clockText.takeLast(2).toIntOrNull() ?: 0
+    val frac = (secValue % 30) / 30f
+    val scaled = frac * (NEON_HUE_STOPS.size - 1)
     val seg = scaled.toInt().coerceIn(0, NEON_HUE_STOPS.size - 2)
     val dc = lerp(NEON_HUE_STOPS[seg], NEON_HUE_STOPS[seg + 1], scaled - seg)
     val borderBrush = if (pal.isDark) {
@@ -865,7 +873,8 @@ fun NeonGlassClockBox(
             neonColor = dc,
             fontSize = 26.sp,
             digitSlotWidth = 16.dp,
-            colonSlotWidth = 8.dp
+            colonSlotWidth = 8.dp,
+            colonDim = colonDim
         )
     }
 }
@@ -875,6 +884,9 @@ fun CircularBellRing(
     snapshot: BellSnapshot,
     personalCurrent: MyLessonEntry? = null,
     size: Dp = 286.dp,
+    displayRemainingSeconds: Long? = null,
+    displayProgress: Float? = null,
+    displayCaption: String? = null,
     modifier: Modifier = Modifier
 ) {
     val pal = LocalSuliBellPalette.current
@@ -884,6 +896,8 @@ fun CircularBellRing(
         BellPhase.BEFORE -> pal.beforeAccent
         BellPhase.AFTER, BellPhase.CLOSED -> pal.muted
     }
+    val effectiveRemaining = displayRemainingSeconds ?: snapshot.remainingSeconds
+    val effectiveProgress = (displayProgress ?: snapshot.progress).coerceIn(0f, 1f)
     val ringTitle = if (snapshot.phase == BellPhase.LESSON && !personalCurrent?.subject.isNullOrBlank()) {
         personalCurrent!!.subject.trim()
     } else {
@@ -950,7 +964,7 @@ fun CircularBellRing(
 
             // Active glowing progress arc
             if (snapshot.phase == BellPhase.LESSON || snapshot.phase == BellPhase.BREAK || snapshot.phase == BellPhase.BEFORE) {
-                val sweep = (snapshot.progress.coerceIn(0f, 1f)) * 360f
+                val sweep = effectiveProgress * 360f
                 if (pal.isDark) {
                     drawArc(
                         color = accent.copy(alpha = 0.26f),
@@ -1030,18 +1044,19 @@ fun CircularBellRing(
                     overflow = TextOverflow.Ellipsis
                 )
             } else {
-                val countdownStr = BellScheduleEngine.fmtCountdown(snapshot.remainingSeconds)
-                val isLong = snapshot.remainingSeconds >= 3600L
+                val countdownStr = BellScheduleEngine.fmtCountdown(effectiveRemaining)
+                val isLong = effectiveRemaining >= 3600L
                 NeonDigits(
                     text = countdownStr,
                     neonColor = accent,
                     fontSize = if (isLong) 34.sp else 44.sp,
                     digitSlotWidth = if (isLong) 21.dp else 27.dp,
                     colonSlotWidth = if (isLong) 10.dp else 13.dp,
-                    isSoon = snapshot.isSoon
+                    isSoon = snapshot.isSoon && displayRemainingSeconds == null,
+                    colonDim = (effectiveRemaining % 2L) == 1L
                 )
-                val pct = (snapshot.progress * 100).toInt().coerceIn(0, 100)
-                val captionText = when {
+                val pct = (effectiveProgress * 100).toInt().coerceIn(0, 100)
+                val captionText = displayCaption ?: when {
                     snapshot.isSoon -> "Hamarosan csengetés! • $pct%"
                     snapshot.phase == BellPhase.BEFORE -> "az első csengetésig"
                     snapshot.phase == BellPhase.LESSON -> "a kicsengetésig • $pct%"
@@ -1049,7 +1064,7 @@ fun CircularBellRing(
                 }
                 Text(
                     text = captionText,
-                    color = if (snapshot.isSoon) accent else pal.muted,
+                    color = if (snapshot.isSoon && displayCaption == null) accent else pal.muted,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
                     textAlign = TextAlign.Center,

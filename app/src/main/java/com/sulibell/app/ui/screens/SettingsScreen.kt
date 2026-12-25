@@ -42,6 +42,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -59,11 +60,13 @@ import com.sulibell.app.data.SuliBellThemeId
 import com.sulibell.app.domain.BellPhase
 import com.sulibell.app.domain.BellScheduleEngine
 import com.sulibell.app.notifications.BellAlarmScheduler
+import com.sulibell.app.ui.LiveTickerState
 import com.sulibell.app.ui.MainUiState
 import com.sulibell.app.ui.components.MiniBellStatusBar
 import com.sulibell.app.ui.components.SectionTag
 import com.sulibell.app.ui.components.SuliBellCard
 import com.sulibell.app.ui.components.SuliBellKeyButton
+import com.sulibell.app.ui.components.SuliBellLogoBadge
 import com.sulibell.app.ui.components.SuliBellPrimaryCtaButton
 import com.sulibell.app.ui.theme.LocalSuliBellPalette
 import com.sulibell.app.ui.theme.paletteForTheme
@@ -72,10 +75,14 @@ import com.sulibell.app.widget.SuliBellWidgetProvider
 @Composable
 fun SettingsScreen(
     state: MainUiState,
+    tickerState: State<LiveTickerState>,
     onToggleNotifications: (Boolean) -> Unit,
     onSelectLeadMinutes: (Int) -> Unit,
     onSelectAlertMode: (AlertMode) -> Unit,
     onToggleInAppHaptics: (Boolean) -> Unit,
+    onToggleOngoingNotification: (Boolean) -> Unit,
+    onToggleMuteReminder: (Boolean) -> Unit,
+    onSelectMuteReminderLeadMinutes: (Int) -> Unit,
     onSelectTheme: (SuliBellThemeId) -> Unit,
     onToggleHolidayAutoTheme: (Boolean) -> Unit,
     onToggleSnowEffect: (Boolean) -> Unit,
@@ -99,7 +106,7 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            MiniBellStatusBar(snapshot = state.snapshot, personalCurrent = personalCurrent)
+            MiniBellStatusBar(snapshot = tickerState.value.snapshot, personalCurrent = personalCurrent)
         }
 
         item {
@@ -246,6 +253,68 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("Teszt értesítés küldése", color = pal.fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+                HorizontalDivider(thickness = 1.dp, color = pal.line)
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Élő értesítési sáv visszaszámláló", color = pal.fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Csak iskolaidőben mutatja az állapotjelzőben a hátralévő időt", color = pal.muted, fontSize = 11.sp)
+                    }
+                    Switch(
+                        checked = state.prefs.ongoingNotificationEnabled,
+                        onCheckedChange = onToggleOngoingNotification,
+                        colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = pal.breakAccent)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Óra előtti telefonnémítás emlékeztető", color = pal.fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text("„Némítsd le a telefont!” jelzés becsengetés előtt", color = pal.muted, fontSize = 11.sp)
+                    }
+                    Switch(
+                        checked = state.prefs.muteReminderEnabled,
+                        onCheckedChange = onToggleMuteReminder,
+                        colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = pal.beforeAccent)
+                    )
+                }
+
+                if (state.prefs.muteReminderEnabled) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(1, 2).forEach { mins ->
+                            val selected = state.prefs.muteReminderLeadMinutes == mins
+                            SuliBellKeyButton(
+                                onClick = { onSelectMuteReminderLeadMinutes(mins) },
+                                selected = selected,
+                                accent = pal.beforeAccent,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    text = "$mins perccel óra előtt",
+                                    color = if (selected) pal.beforeAccent else pal.fg,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -512,14 +581,28 @@ fun SettingsScreen(
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = "SuliBell Android v${BuildConfig.VERSION_NAME} • Élő szinkron aktív",
-                    color = pal.muted,
-                    fontSize = 11.sp,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    SuliBellLogoBadge(size = 32.dp)
+                    Spacer(modifier = Modifier.size(10.dp))
+                    Column {
+                        Text(
+                            text = "SuliBell Android v${BuildConfig.VERSION_NAME}",
+                            color = pal.fg,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Élő szinkron aktív • sulibell.com",
+                            color = pal.muted,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
             }
         }
     }

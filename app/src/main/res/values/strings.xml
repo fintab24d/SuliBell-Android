@@ -6,5 +6,6 @@
     <string name="channel_prebell_sound">Csengetés előtti jelzés (Hang + rezgés)</string>
     <string name="channel_prebell_vibrate">Csengetés előtti jelzés (Csak rezgés)</string>
     <string name="channel_prebell_silent">Csengetés előtti jelzés (Néma)</string>
+    <string name="channel_ongoing_live">Élő órakövető értesítés</string>
     <string name="widget_refresh_cd">Frissítés</string>
 </resources>
