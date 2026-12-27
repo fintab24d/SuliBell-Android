@@ -70,15 +70,6 @@ android {
         release {
             optimization {
                 enable = true
-                packageScope = setOf(
-                    "com.sulibell.app.**",
-                    "androidx.**",
-                    "kotlin.**",
-                    "kotlinx.**",
-                    "coil3.**",
-                    "okhttp3.**",
-                    "okio.**"
-                )
             }
             signingConfigs.findByName("release")?.let {
                 signingConfig = it

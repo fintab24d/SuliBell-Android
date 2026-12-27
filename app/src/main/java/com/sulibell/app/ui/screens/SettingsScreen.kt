@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
@@ -89,6 +90,7 @@ fun SettingsScreen(
     onToggleSantaFrame: (Boolean) -> Unit,
     onSendTestNotification: () -> Unit,
     onSyncNow: () -> Unit,
+    onOpenAdmin: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val pal = LocalSuliBellPalette.current
@@ -579,6 +581,29 @@ fun SettingsScreen(
                             Icon(Icons.Rounded.Sync, contentDescription = null, tint = pal.fg, modifier = Modifier.size(16.dp))
                             Text("Szinkronizálás", color = pal.fg, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                         }
+                    }
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                SuliBellKeyButton(
+                    onClick = onOpenAdmin,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.AdminPanelSettings,
+                            contentDescription = null,
+                            tint = pal.brandAccent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            "Adminisztráció megnyitása",
+                            color = pal.fg,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp
+                        )
                     }
                 }
                 Spacer(modifier = Modifier.height(12.dp))

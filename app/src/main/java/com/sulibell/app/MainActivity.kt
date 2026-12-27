@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.MusicNote
@@ -46,12 +47,15 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sulibell.app.data.SuliBellThemeId
+import com.sulibell.app.ui.AdminUiState
+import com.sulibell.app.ui.AdminViewModel
 import com.sulibell.app.ui.LiveTickerState
 import com.sulibell.app.ui.MainUiState
 import com.sulibell.app.ui.MainViewModel
 import com.sulibell.app.ui.components.SuliBellBackdrop
 import com.sulibell.app.ui.components.SuliBellBottomNav
 import com.sulibell.app.ui.components.SuliBellNavItem
+import com.sulibell.app.ui.screens.AdminScreen
 import com.sulibell.app.ui.screens.CommunityHubScreen
 import com.sulibell.app.ui.screens.CountdownScreen
 import com.sulibell.app.ui.screens.LeaderboardProfileScreen
@@ -67,13 +71,19 @@ private val SULIBELL_NAV_ITEMS = listOf(
     SuliBellNavItem("Opciók", Icons.Rounded.Tune)
 )
 
+private val SULIBELL_ADMIN_NAV_ITEM = SuliBellNavItem("Admin", Icons.Rounded.AdminPanelSettings)
+
+private val STAFF_ROLE_IDS = setOf("owner", "admin", "moderator", "dj", "teacher")
+
 class MainActivity : ComponentActivity() {
 
     private val viewModel: MainViewModel by viewModels()
+    private val adminViewModel: AdminViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
+        adminViewModel.onGlobalRefreshNeeded = { viewModel.refreshAll(initial = false) }
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
@@ -82,6 +92,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
             val tickerState = viewModel.tickerState.collectAsStateWithLifecycle()
+            val adminState by adminViewModel.uiState.collectAsStateWithLifecycle()
             val context = LocalContext.current
 
             val isLight = state.effectiveThemeId == SuliBellThemeId.LIGHT ||
@@ -114,7 +125,9 @@ class MainActivity : ComponentActivity() {
                 SuliBellRootScreen(
                     state = state,
                     tickerState = tickerState,
-                    viewModel = viewModel
+                    adminState = adminState,
+                    viewModel = viewModel,
+                    adminViewModel = adminViewModel
                 )
             }
         }
@@ -138,13 +151,20 @@ class MainActivity : ComponentActivity() {
 private fun SuliBellRootScreen(
     state: MainUiState,
     tickerState: State<LiveTickerState>,
-    viewModel: MainViewModel
+    adminState: AdminUiState,
+    viewModel: MainViewModel,
+    adminViewModel: AdminViewModel
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var selectedTabIndex by rememberSaveable { mutableIntStateOf(0) }
     var communitySubTabIndex by rememberSaveable { mutableIntStateOf(0) }
-    var lastResumeSyncMs by remember { mutableLongStateOf(0L) }
+    var adminTabUnlocked by rememberSaveable { mutableStateOf(false) }
+    var lastResumeSyncMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    val hasStaffRole = state.session.roles.any { STAFF_ROLE_IDS.contains(it.lowercase()) }
+    val showAdminTab = adminState.isAuthenticated || adminTabUnlocked || hasStaffRole
+    val navItems = if (showAdminTab) SULIBELL_NAV_ITEMS + SULIBELL_ADMIN_NAV_ITEM else SULIBELL_NAV_ITEMS
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -200,7 +220,7 @@ private fun SuliBellRootScreen(
             containerColor = Color.Transparent,
             bottomBar = {
                 SuliBellBottomNav(
-                    items = SULIBELL_NAV_ITEMS,
+                    items = navItems,
                     selectedIndex = selectedTabIndex,
                     onSelect = { selectedTabIndex = it }
                 )
@@ -291,7 +311,18 @@ private fun SuliBellRootScreen(
                         onToggleSnowEffect = viewModel::setSnowEffectEnabled,
                         onToggleSantaFrame = viewModel::setSantaFrameEnabled,
                         onSendTestNotification = viewModel::sendTestNotification,
-                        onSyncNow = { viewModel.refreshAll(initial = false) }
+                        onSyncNow = { viewModel.refreshAll(initial = false) },
+                        onOpenAdmin = {
+                            adminTabUnlocked = true
+                            selectedTabIndex = 5
+                        }
+                    )
+
+                    5 -> AdminScreen(
+                        appState = state,
+                        tickerState = tickerState,
+                        adminState = adminState,
+                        adminViewModel = adminViewModel
                     )
                 }
             }

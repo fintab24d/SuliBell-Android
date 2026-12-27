@@ -29,6 +29,7 @@ import com.sulibell.app.notifications.NotificationHelper
 import com.sulibell.app.ui.theme.isChristmasSeason
 import com.sulibell.app.ui.theme.resolveEffectiveTheme
 import com.sulibell.app.widget.SuliBellWidgetProvider
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -38,6 +39,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -184,7 +186,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         repo.appPreferencesFlow
     ) { now, bundle, session, prefs ->
         buildTickerState(now, bundle, session.mySchedule, prefs)
-    }.stateIn(
+    }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = buildTickerState(initialNow, fastBundle, fastSession.mySchedule, fastPrefs)
@@ -240,7 +242,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             feedbackBusy = iStatus.feedbackBusy,
             feedbackStatus = iStatus.feedbackStatus
         )
-    }.stateIn(
+    }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = run {
@@ -319,9 +321,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     if (uiState.value.prefs.inAppBellHaptics) {
                         _bellHapticEvents.tryEmit(snap.phase)
                     }
-                    SuliBellWidgetProvider.updateAllWidgets(app)
-                    BellAlarmScheduler.scheduleAll(app)
-                    app.container.notificationHelper.updateOrCancelOngoingNotification(snap, uiState.value.prefs)
+                    val prefsSnapshot = uiState.value.prefs
+                    launch(Dispatchers.IO) {
+                        SuliBellWidgetProvider.updateAllWidgets(app)
+                        BellAlarmScheduler.scheduleAll(app)
+                        app.container.notificationHelper.updateOrCancelOngoingNotification(snap, prefsSnapshot)
+                    }
                 }
                 lastTransitionKey = newKey
                 delay(1000L)
@@ -330,35 +335,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refreshAll(initial: Boolean = false) {
-        viewModelScope.launch {
-            syncingFlow.value = true
-            val res = repo.syncSchoolData()
-            if (res.isSuccess) {
-                offlineFlow.value = false
-                val bundle = res.getOrThrow()
-                val todayIso = repo.todayIso(bundle)
-                coroutineScope {
-                    launch { repo.syncCommunityData(bundle.schoolId, todayIso) }
-                    launch { repo.syncInteractiveData(bundle.schoolId, todayIso, bundle.discordSongs) }
-                    launch { repo.refreshAccountState(bundle.schoolId) }
+        if (!syncingFlow.compareAndSet(false, true)) return
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val res = repo.syncSchoolData()
+                if (res.isSuccess) {
+                    offlineFlow.value = false
+                    val bundle = res.getOrThrow()
+                    val todayIso = repo.todayIso(bundle)
+                    coroutineScope {
+                        launch { repo.syncCommunityData(bundle.schoolId, todayIso) }
+                        launch { repo.syncInteractiveData(bundle.schoolId, todayIso, bundle.discordSongs) }
+                        launch { repo.refreshAccountState(bundle.schoolId) }
+                    }
+                    uiEpochFlow.value = System.currentTimeMillis()
+                    SuliBellWidgetProvider.updateAllWidgets(app)
+                    BellAlarmScheduler.scheduleAll(app)
+                    val cur = uiState.value
+                    app.container.notificationHelper.updateOrCancelOngoingNotification(
+                        tickerState.value.snapshot,
+                        cur.prefs
+                    )
+                } else {
+                    offlineFlow.value = true
                 }
-                uiEpochFlow.value = System.currentTimeMillis()
-                SuliBellWidgetProvider.updateAllWidgets(app)
-                BellAlarmScheduler.scheduleAll(app)
-                val cur = uiState.value
-                app.container.notificationHelper.updateOrCancelOngoingNotification(
-                    tickerState.value.snapshot,
-                    cur.prefs
-                )
-            } else {
-                offlineFlow.value = true
+            } finally {
+                syncingFlow.value = false
             }
-            syncingFlow.value = false
         }
     }
 
     private fun startLiveSyncLoop() {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             var tick = 0
             while (true) {
                 delay(20_000L)

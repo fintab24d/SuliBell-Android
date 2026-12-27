@@ -45,6 +45,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -55,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sulibell.app.data.ArenaLeaderRowDto
 import com.sulibell.app.data.SupporterDto
+import com.sulibell.app.domain.rankProfileSuggestions
 import com.sulibell.app.ui.LiveTickerState
 import com.sulibell.app.ui.MainUiState
 import com.sulibell.app.ui.components.HexCicaMascot
@@ -347,6 +350,16 @@ private fun PlayerProfileSection(
     var pinInput by remember { mutableStateOf("") }
     var twoFaCode by remember { mutableStateOf("") }
     var newPinInput by remember { mutableStateOf("") }
+    var showSuggestions by remember { mutableStateOf(false) }
+    val pinFocusRequester = remember { FocusRequester() }
+
+    val suggestions = remember(tabIndex, nameInput, state.community.directory) {
+        if (tabIndex == 0 && nameInput.isNotBlank()) {
+            rankProfileSuggestions(nameInput, state.community.directory, 5)
+        } else {
+            emptyList()
+        }
+    }
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = pal.brandAccent,
@@ -571,18 +584,70 @@ private fun PlayerProfileSection(
             SuliBellSegmentedTabs(
                 tabs = listOf("PIN belépés", "Új profil"),
                 selectedIndex = tabIndex,
-                onSelect = { tabIndex = it }
+                onSelect = {
+                    tabIndex = it
+                    showSuggestions = it == 0 && nameInput.isNotBlank()
+                }
             )
             Spacer(modifier = Modifier.height(10.dp))
             OutlinedTextField(
                 value = nameInput,
-                onValueChange = { nameInput = it },
+                onValueChange = {
+                    nameInput = it
+                    showSuggestions = tabIndex == 0 && it.isNotBlank()
+                },
                 label = { Text("Osztály és név (pl. 10.A Kis Péter)") },
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
                 colors = fieldColors,
                 modifier = Modifier.fillMaxWidth()
             )
+            if (tabIndex == 0 && showSuggestions && suggestions.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = pal.panel,
+                    border = BorderStroke(1.dp, pal.brandAccent.copy(alpha = 0.42f)),
+                    shadowElevation = 6.dp
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        suggestions.forEachIndexed { idx, entry ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        nameInput = entry.playerName
+                                        showSuggestions = false
+                                        pinFocusRequester.requestFocus()
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                            ) {
+                                Text(
+                                    text = entry.playerName,
+                                    color = pal.fg,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (entry.roles.isNotEmpty() || entry.vipTier != null) {
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    RoleBadgesRow(roles = entry.roles, vipTier = entry.vipTier)
+                                }
+                            }
+                            if (idx < suggestions.lastIndex) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(1.dp)
+                                        .background(pal.line.copy(alpha = 0.6f))
+                                )
+                            }
+                        }
+                    }
+                }
+            }
             Spacer(modifier = Modifier.height(8.dp))
             OutlinedTextField(
                 value = pinInput,
@@ -593,7 +658,9 @@ private fun PlayerProfileSection(
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
                 colors = fieldColors,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(pinFocusRequester)
             )
             Spacer(modifier = Modifier.height(10.dp))
             Row(

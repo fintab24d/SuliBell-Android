@@ -6,6 +6,10 @@ import com.sulibell.app.data.SuliBellRepository
 import com.sulibell.app.notifications.BellAlarmScheduler
 import com.sulibell.app.notifications.NotificationHelper
 import com.sulibell.app.work.SchoolSyncWorker
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class AppContainer(application: Application) {
     val cacheStore = SuliBellCacheStore(application)
@@ -17,11 +21,15 @@ class SuliBellApp : Application() {
     lateinit var container: AppContainer
         private set
 
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
-        container.notificationHelper.ensureChannels()
-        SchoolSyncWorker.schedulePeriodic(this)
-        BellAlarmScheduler.scheduleAll(this)
+        appScope.launch {
+            container.notificationHelper.ensureChannels()
+            SchoolSyncWorker.schedulePeriodic(this@SuliBellApp)
+            BellAlarmScheduler.scheduleAll(this@SuliBellApp)
+        }
     }
 }

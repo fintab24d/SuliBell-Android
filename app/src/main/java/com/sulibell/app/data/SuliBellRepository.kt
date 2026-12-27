@@ -47,12 +47,14 @@ sealed interface AuthOutcome {
 class SuliBellRepository(
     private val cacheStore: SuliBellCacheStore
 ) {
-    private val supabase = SupabaseProvider.client
+    private val supabase by lazy { SupabaseProvider.client }
     private val json = SupabaseProvider.json
-    private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(3, TimeUnit.SECONDS)
-        .readTimeout(3, TimeUnit.SECONDS)
-        .build()
+    private val httpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(3, TimeUnit.SECONDS)
+            .readTimeout(3, TimeUnit.SECONDS)
+            .build()
+    }
 
     val schoolBundleFlow = cacheStore.schoolBundleFlow
     val userSessionFlow = cacheStore.userSessionFlow
@@ -60,8 +62,9 @@ class SuliBellRepository(
     val communityDataFlow = cacheStore.communityDataFlow
     val interactiveDataFlow = cacheStore.interactiveDataFlow
 
-    suspend fun syncSchoolData(): Result<CachedSchoolBundle> = runCatching {
-        coroutineScope {
+    suspend fun syncSchoolData(): Result<CachedSchoolBundle> = withContext(Dispatchers.IO) {
+        runCatching {
+            coroutineScope {
             val schoolDeferred = async {
                 supabase.postgrest["schools"]
                     .select(
@@ -115,10 +118,11 @@ class SuliBellRepository(
             bundle
         }
     }
+    }
 
-    suspend fun syncCommunityData(schoolId: String, todayIso: String): Result<CachedCommunityData> {
-        if (schoolId.isBlank()) return Result.failure(IllegalStateException("Nincs schoolId"))
-        return runCatching {
+    suspend fun syncCommunityData(schoolId: String, todayIso: String): Result<CachedCommunityData> = withContext(Dispatchers.IO) {
+        if (schoolId.isBlank()) return@withContext Result.failure(IllegalStateException("Nincs schoolId"))
+        runCatching {
             coroutineScope {
                 val leaderboardDef = async {
                     runCatching {
@@ -426,9 +430,9 @@ class SuliBellRepository(
         }
     }
 
-    suspend fun refreshAccountState(schoolId: String) {
+    suspend fun refreshAccountState(schoolId: String) = withContext(Dispatchers.IO) {
         val session = cacheStore.userSessionFlow.first()
-        if (!session.isLoggedIn || schoolId.isBlank()) return
+        if (!session.isLoggedIn || schoolId.isBlank()) return@withContext
         runCatching {
             val payload = supabase.postgrest
                 .rpc("get_player_account_state", json.encodeToJsonElement(AccountStateRpcRequest(schoolId, session.playerId, session.sessionToken)).jsonObject)
@@ -437,12 +441,13 @@ class SuliBellRepository(
                 if (payload.error == "session_invalid" || payload.error == "not_found") {
                     cacheStore.saveUserSession(UserSessionState(playerId = session.playerId))
                 }
-                return
+                return@withContext
             }
             val updated = mergeSessionFromRpc(session, payload, fallbackName = session.playerName)
             cacheStore.saveUserSession(updated)
             syncRemoteAdventDays(payload.accountData?.advent)
         }
+        Unit
     }
 
     private suspend fun syncRemoteAdventDays(advent: SyncedAdventDto?) {
@@ -488,9 +493,9 @@ class SuliBellRepository(
         schoolId: String,
         todayIso: String,
         discordSongs: List<DiscordSongDto> = emptyList()
-    ): Result<CachedInteractiveData> {
-        if (schoolId.isBlank()) return Result.failure(IllegalStateException("Nincs schoolId"))
-        return runCatching {
+    ): Result<CachedInteractiveData> = withContext(Dispatchers.IO) {
+        if (schoolId.isBlank()) return@withContext Result.failure(IllegalStateException("Nincs schoolId"))
+        runCatching {
             coroutineScope {
                 val prev = cacheStore.interactiveDataFlow.first()
 

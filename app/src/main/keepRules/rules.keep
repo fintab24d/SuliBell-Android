@@ -1,30 +1,111 @@
-# Add project specific R8 rules here.
-# AGP will combine all keep rule files in src/main/keepRules to pass to R8
+# Project-specific R8 full-mode rules (AGP 9+)
+# AGP combines all files in src/main/keepRules and passes them to R8.
 
-# Kotlin metadata & coroutines
+# Keep generic signatures, annotations, and Kotlin metadata (required by kotlinx-serialization, Ktor typeInfo<T>(), and Supabase PostgREST)
+-keepattributes Signature, InnerClasses, EnclosingMethod, *Annotation*, RuntimeVisibleAnnotations, AnnotationDefault
 -keep class kotlin.Metadata { *; }
 -dontwarn sun.misc.Unsafe
 
-# Kotlinx Serialization
--keepattributes *Annotation*, InnerClasses
+# 1. AndroidManifest entry points (Application, Activity, Widget, Receivers, Workers)
+-keep public class com.sulibell.app.SuliBellApp { public <init>(); *; }
+-keep public class com.sulibell.app.MainActivity { public <init>(); *; }
+-keep public class com.sulibell.app.widget.SuliBellWidgetProvider { public <init>(); *; }
+-keep public class com.sulibell.app.notifications.BellAlarmReceiver { public <init>(); *; }
+-keep public class com.sulibell.app.work.SchoolSyncWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+    *;
+}
+
+# 2. AndroidX Startup, Room (used by WorkManager's WorkDatabase_Impl), WorkManager & VersionedParcelable
+# Fixes NoSuchMethodException: androidx.work.impl.WorkDatabase_Impl.<init> [] in R8 full mode
+-keep class * implements androidx.startup.Initializer {
+    public <init>();
+    *;
+}
+-keep class * extends androidx.room.RoomDatabase {
+    public <init>();
+    <init>();
+    *;
+}
+-keep class androidx.work.impl.WorkDatabase_Impl {
+    public <init>();
+    <init>();
+    *;
+}
+-keep class * extends androidx.work.ListenableWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
+-keep class * extends androidx.work.InputMerger {
+    public <init>();
+}
+-keep class androidx.work.WorkerParameters { *; }
+-keep class * implements androidx.versionedparcelable.VersionedParcelable {
+    public <init>();
+    <init>();
+    *;
+}
+-keep public class androidx.versionedparcelable.ParcelImpl {
+    public <init>(...);
+    *;
+}
+
+# 3. AndroidX Lifecycle ViewModels (reflective instantiation via AndroidViewModelFactory)
+-keep class * extends androidx.lifecycle.ViewModel {
+    public <init>();
+    public <init>(androidx.lifecycle.SavedStateHandle);
+}
+-keep class * extends androidx.lifecycle.AndroidViewModel {
+    public <init>(android.app.Application);
+    public <init>(android.app.Application, androidx.lifecycle.SavedStateHandle);
+}
+-keep class com.sulibell.app.ui.MainViewModel {
+    public <init>(android.app.Application);
+    *;
+}
+-keep class com.sulibell.app.ui.AdminViewModel {
+    public <init>(android.app.Application);
+    *;
+}
+
+# 4. AndroidX DataStore Preferences & bundled Protobuf lite (reflective dynamicMethod field table lookup)
+-keep class androidx.datastore.preferences.** { *; }
+-keepclassmembers class * extends androidx.datastore.preferences.protobuf.GeneratedMessageLite {
+    <fields>;
+    <methods>;
+}
+
+# 5. Kotlinx Serialization & all SuliBell data/domain models
 -dontnote kotlinx.serialization.SerializationKt
+-keep class com.sulibell.app.data.** { *; }
+-keep class com.sulibell.app.domain.** { *; }
 -keep,includedescriptorclasses class com.sulibell.app.data.**$$serializer { *; }
--keepclassmembers class com.sulibell.app.data.** {
-    *** Companion;
-}
--keepclasseswithmembers class com.sulibell.app.data.** {
-    kotlinx.serialization.KSerializer serializer(...);
-}
+-keepclassmembers class kotlinx.serialization.json.** { *; }
 
-# AndroidManifest entry points (Widget, Receivers, Workers)
--keep class com.sulibell.app.widget.SuliBellWidgetProvider { *; }
--keep class com.sulibell.app.notifications.BellAlarmReceiver { *; }
--keep class com.sulibell.app.work.SchoolSyncWorker { *; }
-
-# Supabase-kt & Ktor / OkHttp
+# 6. Supabase-kt, Ktor & OkHttp (including ServiceLoader HttpClientEngineContainer)
 -dontwarn io.ktor.**
 -dontwarn okhttp3.**
 -dontwarn okio.**
 -dontwarn org.slf4j.**
 -keep class io.github.jan.supabase.** { *; }
 -keep class io.ktor.** { *; }
+-keep class io.ktor.client.engine.** implements io.ktor.client.HttpClientEngineContainer {
+    public <init>();
+    <init>();
+    *;
+}
+
+# 7. Coil 3 ServiceLoader targets (coil-compose & coil-network-ktor3)
+-keep class * implements coil3.util.FetcherServiceLoaderTarget {
+    public <init>();
+    <init>();
+    *;
+}
+-keep class * implements coil3.util.DecoderServiceLoaderTarget {
+    public <init>();
+    <init>();
+    *;
+}
+-keep class coil3.network.ktor3.** {
+    public <init>(...);
+    *;
+}

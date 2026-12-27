@@ -6,8 +6,11 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import java.util.UUID
 
@@ -29,6 +32,7 @@ class SuliBellCacheStore(private val context: Context) {
         private const val FAST_SESSION_KEY = "session"
         private const val FAST_COMMUNITY_KEY = "community"
         private const val FAST_INTERACTIVE_KEY = "interactive"
+        private const val FAST_ADMIN_SESSION_KEY = "admin_session"
     }
 
     private val json = SupabaseProvider.json
@@ -38,31 +42,31 @@ class SuliBellCacheStore(private val context: Context) {
         prefs[KEY_SCHOOL_BUNDLE]?.let { raw ->
             runCatching { json.decodeFromString<CachedSchoolBundle>(raw) }.getOrNull()
         } ?: CachedSchoolBundle()
-    }
+    }.flowOn(Dispatchers.IO)
 
     val userSessionFlow: Flow<UserSessionState> = context.suliBellDataStore.data.map { prefs ->
         prefs[KEY_USER_SESSION]?.let { raw ->
             runCatching { json.decodeFromString<UserSessionState>(raw) }.getOrNull()
         } ?: UserSessionState(playerId = ensureOrCreatePlayerId())
-    }
+    }.flowOn(Dispatchers.IO)
 
     val appPreferencesFlow: Flow<AppPreferencesState> = context.suliBellDataStore.data.map { prefs ->
         prefs[KEY_APP_PREFS]?.let { raw ->
             runCatching { json.decodeFromString<AppPreferencesState>(raw) }.getOrNull()
         } ?: AppPreferencesState()
-    }
+    }.flowOn(Dispatchers.IO)
 
     val communityDataFlow: Flow<CachedCommunityData> = context.suliBellDataStore.data.map { prefs ->
         prefs[KEY_COMMUNITY]?.let { raw ->
             runCatching { json.decodeFromString<CachedCommunityData>(raw) }.getOrNull()
         } ?: CachedCommunityData()
-    }
+    }.flowOn(Dispatchers.IO)
 
     val interactiveDataFlow: Flow<CachedInteractiveData> = context.suliBellDataStore.data.map { prefs ->
         prefs[KEY_INTERACTIVE]?.let { raw ->
             runCatching { json.decodeFromString<CachedInteractiveData>(raw) }.getOrNull()
         } ?: CachedInteractiveData()
-    }
+    }.flowOn(Dispatchers.IO)
 
     private fun ensureOrCreatePlayerId(): String {
         val existing = fastPrefs.getString("anon_player_id", null)
@@ -72,13 +76,13 @@ class SuliBellCacheStore(private val context: Context) {
         return created
     }
 
-    suspend fun saveSchoolBundle(bundle: CachedSchoolBundle) {
+    suspend fun saveSchoolBundle(bundle: CachedSchoolBundle) = withContext(Dispatchers.IO) {
         val encoded = json.encodeToString(bundle)
         fastPrefs.edit().putString(FAST_BUNDLE_KEY, encoded).apply()
         context.suliBellDataStore.edit { it[KEY_SCHOOL_BUNDLE] = encoded }
     }
 
-    suspend fun saveUserSession(session: UserSessionState) {
+    suspend fun saveUserSession(session: UserSessionState) = withContext(Dispatchers.IO) {
         val safeSession = if (session.playerId.isBlank()) {
             session.copy(playerId = ensureOrCreatePlayerId())
         } else {
@@ -94,19 +98,19 @@ class SuliBellCacheStore(private val context: Context) {
         context.suliBellDataStore.edit { it[KEY_USER_SESSION] = encoded }
     }
 
-    suspend fun saveAppPreferences(prefsState: AppPreferencesState) {
+    suspend fun saveAppPreferences(prefsState: AppPreferencesState) = withContext(Dispatchers.IO) {
         val encoded = json.encodeToString(prefsState)
         fastPrefs.edit().putString(FAST_PREFS_KEY, encoded).apply()
         context.suliBellDataStore.edit { it[KEY_APP_PREFS] = encoded }
     }
 
-    suspend fun saveCommunityData(data: CachedCommunityData) {
+    suspend fun saveCommunityData(data: CachedCommunityData) = withContext(Dispatchers.IO) {
         val encoded = json.encodeToString(data)
         fastPrefs.edit().putString(FAST_COMMUNITY_KEY, encoded).apply()
         context.suliBellDataStore.edit { it[KEY_COMMUNITY] = encoded }
     }
 
-    suspend fun saveInteractiveData(data: CachedInteractiveData) {
+    suspend fun saveInteractiveData(data: CachedInteractiveData) = withContext(Dispatchers.IO) {
         val encoded = json.encodeToString(data)
         fastPrefs.edit().putString(FAST_INTERACTIVE_KEY, encoded).apply()
         context.suliBellDataStore.edit { it[KEY_INTERACTIVE] = encoded }
@@ -142,5 +146,19 @@ class SuliBellCacheStore(private val context: Context) {
     fun readFastInteractive(): CachedInteractiveData {
         val raw = fastPrefs.getString(FAST_INTERACTIVE_KEY, null) ?: return CachedInteractiveData()
         return runCatching { json.decodeFromString<CachedInteractiveData>(raw) }.getOrDefault(CachedInteractiveData())
+    }
+
+    fun readAdminSession(): AdminSessionState {
+        val raw = fastPrefs.getString(FAST_ADMIN_SESSION_KEY, null) ?: return AdminSessionState()
+        return runCatching { json.decodeFromString<AdminSessionState>(raw) }.getOrDefault(AdminSessionState())
+    }
+
+    suspend fun saveAdminSession(session: AdminSessionState) = withContext(Dispatchers.IO) {
+        val encoded = json.encodeToString(session)
+        fastPrefs.edit().putString(FAST_ADMIN_SESSION_KEY, encoded).apply()
+    }
+
+    suspend fun clearAdminSession() = withContext(Dispatchers.IO) {
+        fastPrefs.edit().remove(FAST_ADMIN_SESSION_KEY).apply()
     }
 }

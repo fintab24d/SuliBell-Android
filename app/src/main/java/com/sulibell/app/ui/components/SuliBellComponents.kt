@@ -63,6 +63,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -132,18 +133,6 @@ fun SuliBellBackdrop(
             )
         }
     }
-    val snowTick = if (showSnow) {
-        val transition = rememberInfiniteTransition(label = "snowFall")
-        transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 12_000, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "snowProgress"
-        ).value
-    } else 0f
 
     Box(
         modifier = modifier
@@ -190,7 +179,20 @@ fun SuliBellBackdrop(
                 }
         )
         if (showSnow) {
+            // The animated value is read only inside the draw lambda, so the
+            // snowfall redraws each frame without recomposing the whole screen.
+            val transition = rememberInfiniteTransition(label = "snowFall")
+            val snowState = transition.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 12_000, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart
+                ),
+                label = "snowProgress"
+            )
             Canvas(modifier = Modifier.fillMaxSize()) {
+                val snowTick = snowState.value
                 val flakeColor = if (pal.isDark) Color.White.copy(alpha = 0.42f) else Color(0xFF94A3B8).copy(alpha = 0.45f)
                 snowFlakes.forEach { flake ->
                     val yFrac = (flake.yOffset + snowTick * flake.speed) % 1f
@@ -753,18 +755,22 @@ fun NeonDigits(
     val coreInk = if (pal.isDark) lerp(Color.White, dc, 0.30f) else lerp(Color.Black, dc, 0.55f)
     val colonAlpha = if (colonDim) 0.42f else 0.92f
 
-    val soonAlpha = if (isSoon) {
+    // Pulse is applied in the draw phase (graphicsLayer) so digits don't recompose every frame.
+    val soonAlpha = 1f
+    val soonPulseState = if (isSoon) {
         val pulse = rememberInfiniteTransition(label = "neonSoon")
         pulse.animateFloat(
             initialValue = 1f,
             targetValue = 0.55f,
             animationSpec = infiniteRepeatable(tween(500), RepeatMode.Reverse),
             label = "soonPulse"
-        ).value
-    } else 1f
+        )
+    } else null
 
     Row(
-        modifier = modifier,
+        modifier = if (soonPulseState != null) {
+            modifier.graphicsLayer { alpha = soonPulseState.value }
+        } else modifier,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
     ) {
@@ -1206,6 +1212,7 @@ fun SuliBellBottomNav(
         ) {
             items.forEachIndexed { idx, item ->
                 val selected = idx == selectedIndex
+                val isCompactNav = items.size > 5
                 val pillModifier = Modifier
                     .weight(1f)
                     .clip(CircleShape)
@@ -1219,7 +1226,7 @@ fun SuliBellBottomNav(
                         }
                     )
                     .clickable { onSelect(idx) }
-                    .padding(vertical = 8.dp, horizontal = 4.dp)
+                    .padding(vertical = 8.dp, horizontal = if (isCompactNav) 2.dp else 4.dp)
 
                 Column(
                     modifier = pillModifier,
@@ -1230,12 +1237,12 @@ fun SuliBellBottomNav(
                         imageVector = item.icon,
                         contentDescription = item.label,
                         tint = if (selected) pal.brandAccent else pal.muted,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(if (isCompactNav) 18.dp else 20.dp)
                     )
                     Text(
                         text = item.label,
                         color = if (selected) pal.brandAccent else pal.muted,
-                        fontSize = 10.sp,
+                        fontSize = if (isCompactNav) 9.sp else 10.sp,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
