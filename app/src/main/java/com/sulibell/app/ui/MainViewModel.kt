@@ -430,7 +430,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 rawUrlOrId = urlOrId,
                 prefilledTitle = prefilledTitle,
                 rawRequesterName = requesterName,
-                customBanned = customBanned
+                customBanned = customBanned,
+                announcements = state.bundle.siteAnnouncements
             )
             res.onSuccess { msg ->
                 jukeboxMessageFlow.value = msg

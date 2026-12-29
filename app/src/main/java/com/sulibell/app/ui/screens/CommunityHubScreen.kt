@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,6 +31,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Send
@@ -82,6 +84,8 @@ import com.sulibell.app.domain.AdventCatalog
 import com.sulibell.app.domain.AdventDoorItem
 import com.sulibell.app.domain.BellPhase
 import com.sulibell.app.domain.JukeboxValidator
+import com.sulibell.app.domain.RadioCatalog
+import com.sulibell.app.domain.normalizePlayerNameKey
 import com.sulibell.app.ui.LiveTickerState
 import com.sulibell.app.ui.MainUiState
 import com.sulibell.app.ui.components.ActivePollCard
@@ -258,9 +262,14 @@ private fun JukeboxTabContent(
         it.equals("dj", true) || it.equals("admin", true) || it.equals("owner", true)
     }
     val isVip = state.session.vipTier != null
+    val canCustomYouTube = isVip || isDj || state.session.roles.any {
+        it.equals("owner", true) || it.equals("admin", true) || it.equals("tester", true)
+    }
 
     var showForm by rememberSaveable { mutableStateOf(true) }
     var ytInput by rememberSaveable { mutableStateOf("") }
+    var pickedYtId by rememberSaveable { mutableStateOf<String?>(null) }
+    var catalogQuery by rememberSaveable { mutableStateOf("") }
     var titlePreview by rememberSaveable { mutableStateOf("") }
     var titleFetching by remember { mutableStateOf(false) }
     var titlePreviewError by remember { mutableStateOf<String?>(null) }
@@ -271,7 +280,28 @@ private fun JukeboxTabContent(
         )
     }
 
-    LaunchedEffect(ytInput) {
+    val catalogTracks = remember(isChristmas, state.bundle.siteAnnouncements) {
+        RadioCatalog.buildCatalog(isChristmas, state.bundle.siteAnnouncements)
+    }
+    val filteredCatalog = remember(catalogTracks, catalogQuery) {
+        val q = normalizePlayerNameKey(catalogQuery)
+        if (q.isEmpty()) catalogTracks
+        else catalogTracks.filter {
+            normalizePlayerNameKey(it.title).contains(q) || normalizePlayerNameKey(it.artist).contains(q)
+        }
+    }
+
+    LaunchedEffect(ytInput, pickedYtId) {
+        if (pickedYtId != null) {
+            titleFetching = false
+            titlePreviewError = null
+            return@LaunchedEffect
+        }
+        if (!canCustomYouTube) {
+            titleFetching = false
+            titlePreviewError = null
+            return@LaunchedEffect
+        }
         val parsed = JukeboxValidator.parseYouTubeId(ytInput)
         if (parsed == null) {
             titlePreview = ""
@@ -483,61 +513,125 @@ private fun JukeboxTabContent(
 
             if (showForm) {
                 Spacer(modifier = Modifier.height(12.dp))
-                Text("Gyorsválasztó slágerek", color = pal.muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    text = "Válassz a SuliRádió listájából (${catalogTracks.size} dal):",
+                    color = pal.muted,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
                 Spacer(modifier = Modifier.height(6.dp))
-                val quickList = if (isChristmas) {
-                    JukeboxValidator.XMAS_QUICK_SONGS + JukeboxValidator.QUICK_SONGS.take(4)
-                } else {
-                    JukeboxValidator.QUICK_SONGS
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    quickList.forEach { preset ->
-                        val active = ytInput.contains(preset.ytId)
-                        Surface(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .clickable {
-                                    ytInput = "https://youtu.be/${preset.ytId}"
-                                    titlePreview = preset.title
-                                    titlePreviewError = null
-                                    onClearFeedback()
-                                },
-                            shape = CircleShape,
-                            color = if (active) pal.breakAccent.copy(alpha = 0.16f) else pal.keyBg,
-                            border = BorderStroke(1.dp, if (active) pal.breakAccent else pal.line)
-                        ) {
-                            Text(
-                                text = "🎵 ${preset.title}",
-                                color = if (active) pal.breakAccent else pal.fg,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-                Text("YouTube link", color = pal.muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(modifier = Modifier.height(4.dp))
                 OutlinedTextField(
-                    value = ytInput,
-                    onValueChange = {
-                        ytInput = it
-                        titlePreview = ""
-                        onClearFeedback()
-                    },
-                    placeholder = { Text("https://youtu.be/...", color = pal.muted.copy(alpha = 0.7f)) },
+                    value = catalogQuery,
+                    onValueChange = { catalogQuery = it },
+                    placeholder = { Text("Keresés előadó vagy cím alapján…", color = pal.muted.copy(alpha = 0.7f)) },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
+                Spacer(modifier = Modifier.height(8.dp))
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 220.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    color = pal.keyBg,
+                    border = BorderStroke(1.dp, pal.line)
+                ) {
+                    if (filteredCatalog.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp)
+                        ) {
+                            Text(
+                                text = "Nincs találat erre a keresésre.",
+                                color = pal.muted,
+                                fontSize = 12.sp
+                            )
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
+                        ) {
+                            filteredCatalog.forEachIndexed { idx, track ->
+                                val selected = pickedYtId == track.ytId
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(
+                                            if (selected) pal.breakAccent.copy(alpha = 0.16f) else Color.Transparent
+                                        )
+                                        .clickable {
+                                            pickedYtId = track.ytId
+                                            ytInput = "https://youtu.be/${track.ytId}"
+                                            titlePreview = track.title
+                                            titlePreviewError = null
+                                            onClearFeedback()
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = track.title,
+                                        color = if (selected) pal.breakAccent else pal.fg,
+                                        fontSize = 13.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (selected) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = "Kiválasztva",
+                                            tint = pal.breakAccent,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                                if (idx < filteredCatalog.lastIndex) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(1.dp)
+                                            .background(pal.line.copy(alpha = 0.45f))
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (canCustomYouTube) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text("Vagy egyedi YouTube link (VIP / DJ)", color = pal.muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    OutlinedTextField(
+                        value = ytInput,
+                        onValueChange = {
+                            ytInput = it
+                            pickedYtId = null
+                            titlePreview = ""
+                            onClearFeedback()
+                        },
+                        placeholder = { Text("https://youtu.be/...", color = pal.muted.copy(alpha = 0.7f)) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = fieldColors,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "A SuliRádió listájából választhatsz — VIP ranggal egyedi YouTube-linket is kérhetsz.",
+                        color = pal.muted,
+                        fontSize = 11.sp
+                    )
+                }
 
                 if (titleFetching) {
                     Spacer(modifier = Modifier.height(6.dp))
@@ -620,13 +714,18 @@ private fun JukeboxTabContent(
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
+                val effectiveName = if (state.session.isLoggedIn) state.session.playerName else guestName
+                val hasValidPick = if (canCustomYouTube) {
+                    pickedYtId != null || JukeboxValidator.parseYouTubeId(ytInput) != null
+                } else {
+                    pickedYtId != null
+                }
                 SuliBellPrimaryCtaButton(
                     text = "Zene beküldése",
                     icon = Icons.AutoMirrored.Rounded.Send,
-                    enabled = !state.jukeboxBusy,
+                    enabled = !state.jukeboxBusy && hasValidPick && effectiveName.trim().length >= 2,
                     onClick = {
-                        val effectiveName = if (state.session.isLoggedIn) state.session.playerName else guestName
-                        onSubmitSong(ytInput, titlePreview.ifBlank { null }, effectiveName)
+                        onSubmitSong(pickedYtId ?: ytInput, titlePreview.ifBlank { null }, effectiveName)
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {

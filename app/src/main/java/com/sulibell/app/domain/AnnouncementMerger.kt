@@ -37,6 +37,16 @@ object AnnouncementMerger {
         return false
     }
 
+    private val updateBannerKeywords = listOf(
+        "frissit", "frissul", "uj verzio", "verzio", "apk", "letolt", "release", "update"
+    )
+
+    fun isUpdateRelatedBannerText(text: String): Boolean {
+        val norm = normalizePlayerNameKey(text)
+        if (norm.isEmpty()) return false
+        return updateBannerKeywords.any { norm.contains(it) }
+    }
+
     private fun isInternalConfigText(text: String?): Boolean {
         val t = text?.trim().orEmpty()
         return t.startsWith("__")

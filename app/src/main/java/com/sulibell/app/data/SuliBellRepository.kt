@@ -2,6 +2,7 @@ package com.sulibell.app.data
 
 import com.sulibell.app.BuildConfig
 import com.sulibell.app.domain.JukeboxValidator
+import com.sulibell.app.domain.RadioCatalog
 import io.github.jan.supabase.functions.functions
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Columns
@@ -706,7 +707,8 @@ class SuliBellRepository(
         rawUrlOrId: String,
         prefilledTitle: String?,
         rawRequesterName: String,
-        customBanned: Set<String>
+        customBanned: Set<String>,
+        announcements: List<AnnouncementRowDto> = emptyList()
     ): Result<String> {
         if (schoolId.isBlank()) return Result.failure(IllegalStateException("Nincs szerverkapcsolat."))
         val todayDate = runCatching { LocalDate.parse(todayIso) }.getOrNull()
@@ -726,6 +728,12 @@ class SuliBellRepository(
             it.equals("owner", true) || it.equals("admin", true) || it.equals("dj", true) || it.equals("tester", true)
         }
         val isVip = session.vipTier != null
+        val canCustomYouTube = isStaff || isVip
+        if (!canCustomYouTube && !RadioCatalog.isTrackInRadio(ytId, announcements)) {
+            return Result.failure(
+                IllegalArgumentException("Csak a SuliRádió listájából választhatsz — VIP ranggal egyedi YouTube-linket is kérhetsz!")
+            )
+        }
         val maxPerBreak = when {
             isStaff -> 99
             isVip -> 2

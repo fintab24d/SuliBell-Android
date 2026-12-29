@@ -47,6 +47,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -106,7 +107,14 @@ fun CountdownScreen(
     modifier: Modifier = Modifier
 ) {
     val pal = LocalSuliBellPalette.current
+    val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
+    val bannerPrefs = remember(context) {
+        context.getSharedPreferences("sulibell_banner_prefs", android.content.Context.MODE_PRIVATE)
+    }
+    var dismissedBannerText by remember {
+        mutableStateOf(bannerPrefs.getString("dismissed_info_banner", "").orEmpty())
+    }
     val huLocale = remember { Locale.forLanguageTag("hu-HU") }
     val zone = remember(state.bundle) { BellScheduleEngine.zoneId(state.bundle) }
     val dateLabel = remember(state.todayDate) {
@@ -328,16 +336,43 @@ fun CountdownScreen(
         val appCfg = state.remoteAppConfig
         val hasUpdate = appCfg.status == "live" &&
             AnnouncementMerger.isVersionOlder(BuildConfig.VERSION_NAME, appCfg.latestVersion)
-        val hasBanner = appCfg.inAppBannerEnabled && appCfg.inAppBannerText.isNotBlank()
-        if (hasUpdate || hasBanner) {
+        val isBannerUpdateNotice = AnnouncementMerger.isUpdateRelatedBannerText(appCfg.inAppBannerText)
+        val showInfoBanner = appCfg.inAppBannerEnabled &&
+            appCfg.inAppBannerText.isNotBlank() &&
+            !isBannerUpdateNotice &&
+            dismissedBannerText != appCfg.inAppBannerText
+        if (hasUpdate || showInfoBanner) {
             item {
                 val accent = if (hasUpdate && appCfg.forceUpdate) pal.lessonAccent else pal.breakAccent
                 SuliBellCard(accentBorder = accent.copy(alpha = 0.55f)) {
-                    SectionTag(
-                        text = if (hasUpdate) "Frissítés elérhető (v${appCfg.latestVersion})" else "Alkalmazás információ",
-                        dotColor = accent
-                    )
-                    if (hasBanner) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        SectionTag(
+                            text = if (hasUpdate) "Frissítés elérhető (v${appCfg.latestVersion})" else "Alkalmazás információ",
+                            dotColor = accent
+                        )
+                        if (!hasUpdate && showInfoBanner) {
+                            Text(
+                                text = "✕",
+                                color = pal.muted,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable {
+                                        dismissedBannerText = appCfg.inAppBannerText
+                                        bannerPrefs.edit()
+                                            .putString("dismissed_info_banner", appCfg.inAppBannerText)
+                                            .apply()
+                                    }
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    if (appCfg.inAppBannerEnabled && appCfg.inAppBannerText.isNotBlank() && (hasUpdate || showInfoBanner)) {
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = appCfg.inAppBannerText,
@@ -359,7 +394,7 @@ fun CountdownScreen(
                         val downloadUrl = if (appCfg.apkUrl.startsWith("https://")) {
                             appCfg.apkUrl
                         } else {
-                            "https://sulibell.com/telepites"
+                            "https://github.com/fintab24d/SuliBell-Android/releases/latest"
                         }
                         SuliBellKeyButton(
                             onClick = { runCatching { uriHandler.openUri(downloadUrl) } },
