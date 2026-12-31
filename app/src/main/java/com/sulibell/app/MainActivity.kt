@@ -1,7 +1,10 @@
 package com.sulibell.app
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -47,6 +50,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sulibell.app.data.SuliBellThemeId
+import com.sulibell.app.games.SuliBellPapirkosarBridge
 import com.sulibell.app.ui.AdminUiState
 import com.sulibell.app.ui.AdminViewModel
 import com.sulibell.app.ui.LiveTickerState
@@ -62,6 +66,7 @@ import com.sulibell.app.ui.screens.LeaderboardProfileScreen
 import com.sulibell.app.ui.screens.ScheduleScreen
 import com.sulibell.app.ui.screens.SettingsScreen
 import com.sulibell.app.ui.theme.SuliBellTheme
+import com.sulibell.game.papirkosar.ui.PapirkosarScreen
 
 private val SULIBELL_NAV_ITEMS = listOf(
     SuliBellNavItem("Számláló", Icons.Rounded.Schedule),
@@ -160,6 +165,7 @@ private fun SuliBellRootScreen(
     var selectedTabIndex by rememberSaveable { mutableIntStateOf(0) }
     var communitySubTabIndex by rememberSaveable { mutableIntStateOf(0) }
     var adminTabUnlocked by rememberSaveable { mutableStateOf(false) }
+    var activeGame by rememberSaveable { mutableStateOf<String?>(null) }
     var lastResumeSyncMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
     val hasStaffRole = state.session.roles.any { STAFF_ROLE_IDS.contains(it.lowercase()) }
@@ -209,6 +215,23 @@ private fun SuliBellRootScreen(
         } else {
             action()
         }
+    }
+
+    if (activeGame == "papirkosar") {
+        val activity = remember(context) { context.findActivity() }
+        val papirkosarBridge = remember(context) { SuliBellPapirkosarBridge(context.applicationContext) }
+        DisposableEffect(activity) {
+            val prevOrientation = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            onDispose {
+                activity?.requestedOrientation = prevOrientation
+            }
+        }
+        PapirkosarScreen(
+            bridge = papirkosarBridge,
+            onExit = { activeGame = null },
+        )
+        return
     }
 
     SuliBellBackdrop(
@@ -284,7 +307,8 @@ private fun SuliBellRootScreen(
                         onResendTwoFa = viewModel::resendTwoFa,
                         onRequestPinReset = viewModel::requestPinReset,
                         onRedeemVipCode = viewModel::redeemVipCode,
-                        onLogout = viewModel::logout
+                        onLogout = viewModel::logout,
+                        onOpenPapirkosar = { activeGame = "papirkosar" }
                     )
 
                     4 -> SettingsScreen(
@@ -328,4 +352,10 @@ private fun SuliBellRootScreen(
             }
         }
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

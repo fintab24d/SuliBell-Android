@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -91,6 +92,7 @@ fun LeaderboardProfileScreen(
     onRequestPinReset: (name: String) -> Unit,
     onRedeemVipCode: (code: String) -> Unit,
     onLogout: () -> Unit,
+    onOpenPapirkosar: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val pal = LocalSuliBellPalette.current
@@ -150,6 +152,33 @@ fun LeaderboardProfileScreen(
                 onOpenVipDialog = { showVipDialog = true },
                 onLogout = onLogout
             )
+        }
+
+        // Papírkosár v1.0 launch card
+        item {
+            SuliBellCard(accentBorder = pal.brandAccent.copy(alpha = 0.4f)) {
+                Text(
+                    text = "JÁTÉKOK • PAPÍRKOSÁR",
+                    color = pal.brandAccent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 1.sp
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Egykezes tantermi dobálós játék, ami offline is működik. Vár a Széria, az Időfutam és a Napi szél játékmód saját toplistával.",
+                    color = pal.muted,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                SuliBellPrimaryCtaButton(
+                    text = "Papírkosár indítása",
+                    icon = Icons.Rounded.SportsEsports,
+                    onClick = onOpenPapirkosar,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
 
         // 2-Column Champions Showcase
