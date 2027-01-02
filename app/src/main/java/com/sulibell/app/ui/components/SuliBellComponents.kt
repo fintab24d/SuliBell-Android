@@ -139,45 +139,6 @@ fun SuliBellBackdrop(
             .fillMaxSize()
             .background(pal.bg)
     ) {
-        Spacer(
-            modifier = Modifier
-                .fillMaxSize()
-                .drawWithCache {
-                    val stepPx = 28.dp.toPx()
-                    val glowBrush = if (glowColor != Color.Transparent) {
-                        Brush.radialGradient(
-                            colors = listOf(glowColor, Color.Transparent),
-                            center = Offset(size.width * 0.28f, size.height * 0.22f),
-                            radius = size.maxDimension * 0.65f
-                        )
-                    } else null
-                    onDrawBehind {
-                        var x = 0f
-                        while (x < size.width) {
-                            drawLine(
-                                color = pal.grid,
-                                start = Offset(x, 0f),
-                                end = Offset(x, size.height),
-                                strokeWidth = 1f
-                            )
-                            x += stepPx
-                        }
-                        var y = 0f
-                        while (y < size.height) {
-                            drawLine(
-                                color = pal.grid,
-                                start = Offset(0f, y),
-                                end = Offset(size.width, y),
-                                strokeWidth = 1f
-                            )
-                            y += stepPx
-                        }
-                        if (glowBrush != null) {
-                            drawRect(brush = glowBrush)
-                        }
-                    }
-                }
-        )
         if (showSnow) {
             // The animated value is read only inside the draw lambda, so the
             // snowfall redraws each frame without recomposing the whole screen.
@@ -262,7 +223,7 @@ fun SuliBellCard(
     val pal = LocalSuliBellPalette.current
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(16.dp),
         color = pal.panel,
         border = BorderStroke(1.dp, accentBorder ?: pal.line)
     ) {
@@ -271,7 +232,7 @@ fun SuliBellCard(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(3.5.dp)
+                        .height(3.dp)
                         .background(topStripeColor)
                 )
             }
@@ -291,14 +252,14 @@ fun SuliBellLeftAccentStrip(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        color = accent.copy(alpha = 0.10f),
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.26f))
+        shape = RoundedCornerShape(10.dp),
+        color = accent.copy(alpha = 0.11f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.24f))
     ) {
         Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
             Box(
                 modifier = Modifier
-                    .width(4.dp)
+                    .width(3.dp)
                     .fillMaxHeight()
                     .background(accent)
             )
@@ -322,18 +283,14 @@ fun SuliBellKeyButton(
     content: @Composable () -> Unit
 ) {
     val pal = LocalSuliBellPalette.current
-    val borderCol = if (selected) accent else pal.edge
-    val bgCol = if (selected) accent.copy(alpha = 0.16f) else pal.keyBg
-    val lipCol = if (selected) accent.copy(alpha = 0.45f) else pal.line
+    val borderCol = if (selected) accent.copy(alpha = 0.50f) else pal.edge
+    val bgCol = if (selected) accent.copy(alpha = 0.14f) else pal.keyBg
 
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(lipCol)
-            .padding(bottom = 2.5.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(10.dp))
             .background(bgCol)
-            .border(1.dp, borderCol, RoundedCornerShape(12.dp))
+            .border(1.dp, borderCol, RoundedCornerShape(10.dp))
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 13.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center
@@ -352,19 +309,15 @@ fun SuliBellPrimaryCtaButton(
     accent: Color = LocalSuliBellPalette.current.brandAccent,
     content: (@Composable () -> Unit)? = null
 ) {
-    val onPrimary = if (accent.luminance() > 0.42f) Color(0xFF002109) else Color.White
-    val lipCol = lerp(accent, Color.Black, 0.48f)
+    val pal = LocalSuliBellPalette.current
+    val onPrimary = if (accent.luminance() > 0.38f) Color(0xFF0C1713) else Color.White
 
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(lipCol.copy(alpha = if (enabled) 0.9f else 0.4f))
-            .padding(bottom = 2.5.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(accent.copy(alpha = if (enabled) 1f else 0.5f))
-            .border(1.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(10.dp))
+            .background(accent.copy(alpha = if (enabled) 1f else 0.45f))
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 11.dp),
         contentAlignment = Alignment.Center
     ) {
         if (content != null) {
@@ -386,7 +339,7 @@ fun SuliBellPrimaryCtaButton(
                     text = text,
                     color = onPrimary,
                     fontSize = 14.sp,
-                    fontWeight = FontWeight.ExtraBold,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -473,16 +426,16 @@ fun SectionTag(
     ) {
         Box(
             modifier = Modifier
-                .size(8.dp)
+                .size(6.dp)
                 .clip(CircleShape)
                 .background(dotColor)
         )
         Text(
-            text = text.uppercase(),
-            color = pal.muted,
-            fontSize = 11.sp,
+            text = text,
+            color = pal.fg.copy(alpha = 0.80f),
+            fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
-            letterSpacing = 1.6.sp
+            letterSpacing = 0.sp
         )
     }
 }
@@ -671,21 +624,21 @@ fun MiniBellStatusBar(
 
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(14.dp),
         color = pal.panel,
         border = BorderStroke(1.dp, pal.line)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 11.dp),
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .width(4.dp)
-                    .height(32.dp)
+                    .width(3.dp)
+                    .height(30.dp)
                     .clip(CircleShape)
                     .background(accent)
             )
@@ -694,7 +647,7 @@ fun MiniBellStatusBar(
                     text = topLine,
                     color = pal.fg,
                     fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -707,30 +660,22 @@ fun MiniBellStatusBar(
                 )
             }
             if (snapshot.remainingSeconds > 0L) {
-                val pillInk = if (pal.isDark) lerp(Color.White, accent, 0.25f) else lerp(Color.Black, accent, 0.55f)
-                val pillBorder = Brush.horizontalGradient(
-                    listOf(accent.copy(alpha = 0.75f), pal.breakAccent.copy(alpha = 0.65f))
-                )
                 Box(
                     modifier = Modifier
-                        .clip(CircleShape)
-                        .background(pal.keyBg.copy(alpha = 0.90f))
-                        .border(1.2.dp, pillBorder, CircleShape)
-                        .padding(horizontal = 12.dp, vertical = 5.dp),
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(pal.keyBg)
+                        .border(1.dp, accent.copy(alpha = 0.32f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = BellScheduleEngine.fmtCountdown(snapshot.remainingSeconds),
                         style = TextStyle(
-                            color = pillInk,
+                            color = pal.fg,
                             fontSize = 14.sp,
-                            fontWeight = FontWeight.ExtraBold,
+                            fontWeight = FontWeight.SemiBold,
                             fontFamily = FontFamily.SansSerif,
-                            fontFeatureSettings = "tnum",
-                            shadow = Shadow(
-                                color = accent.copy(alpha = if (pal.isDark) 0.85f else 0.35f),
-                                blurRadius = 10f
-                            )
+                            fontFeatureSettings = "tnum"
                         )
                     )
                 }
@@ -751,26 +696,12 @@ fun NeonDigits(
     modifier: Modifier = Modifier
 ) {
     val pal = LocalSuliBellPalette.current
-    val dc = if (isSoon) pal.lessonAccent else neonColor
-    val coreInk = if (pal.isDark) lerp(Color.White, dc, 0.30f) else lerp(Color.Black, dc, 0.55f)
-    val colonAlpha = if (colonDim) 0.42f else 0.92f
-
-    // Pulse is applied in the draw phase (graphicsLayer) so digits don't recompose every frame.
-    val soonAlpha = 1f
-    val soonPulseState = if (isSoon) {
-        val pulse = rememberInfiniteTransition(label = "neonSoon")
-        pulse.animateFloat(
-            initialValue = 1f,
-            targetValue = 0.55f,
-            animationSpec = infiniteRepeatable(tween(500), RepeatMode.Reverse),
-            label = "soonPulse"
-        )
-    } else null
+    val digitColor = if (isSoon) pal.lessonAccent else pal.fg
+    val colonColor = if (isSoon) pal.lessonAccent else neonColor
+    val colonAlpha = if (colonDim) 0.45f else 0.90f
 
     Row(
-        modifier = if (soonPulseState != null) {
-            modifier.graphicsLayer { alpha = soonPulseState.value }
-        } else modifier,
+        modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
     ) {
@@ -783,14 +714,10 @@ fun NeonDigits(
                     Text(
                         text = ":",
                         style = TextStyle(
-                            color = dc.copy(alpha = colonAlpha),
+                            color = colonColor.copy(alpha = colonAlpha),
                             fontSize = fontSize,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontFamily = FontFamily.SansSerif,
-                            shadow = Shadow(
-                                color = dc.copy(alpha = if (pal.isDark) 0.75f * colonAlpha else 0.35f * colonAlpha),
-                                blurRadius = if (fontSize.value >= 30f) 18f else 10f
-                            )
+                            fontWeight = FontWeight.Medium,
+                            fontFamily = FontFamily.SansSerif
                         )
                     )
                 }
@@ -802,22 +729,18 @@ fun NeonDigits(
                     AnimatedContent(
                         targetState = ch,
                         transitionSpec = {
-                            (slideInVertically(tween(220)) { -it / 4 } + fadeIn(tween(200))) togetherWith fadeOut(tween(120))
+                            (slideInVertically(tween(180)) { -it / 5 } + fadeIn(tween(160))) togetherWith fadeOut(tween(100))
                         },
                         label = "neonDigit_$idx"
                     ) { targetChar ->
                         Text(
                             text = targetChar.toString(),
                             style = TextStyle(
-                                color = coreInk.copy(alpha = soonAlpha),
+                                color = digitColor,
                                 fontSize = fontSize,
-                                fontWeight = FontWeight.ExtraBold,
+                                fontWeight = FontWeight.Medium,
                                 fontFamily = FontFamily.SansSerif,
-                                fontFeatureSettings = "tnum",
-                                shadow = Shadow(
-                                    color = dc.copy(alpha = (if (pal.isDark) 0.95f else 0.45f) * soonAlpha),
-                                    blurRadius = if (fontSize.value >= 30f) 24f else 14f
-                                )
+                                fontFeatureSettings = "tnum"
                             )
                         )
                     }
@@ -843,43 +766,23 @@ fun NeonGlassClockBox(
     modifier: Modifier = Modifier
 ) {
     val pal = LocalSuliBellPalette.current
-    val secValue = clockText.takeLast(2).toIntOrNull() ?: 0
-    val frac = (secValue % 30) / 30f
-    val scaled = frac * (NEON_HUE_STOPS.size - 1)
-    val seg = scaled.toInt().coerceIn(0, NEON_HUE_STOPS.size - 2)
-    val dc = lerp(NEON_HUE_STOPS[seg], NEON_HUE_STOPS[seg + 1], scaled - seg)
-    val borderBrush = if (pal.isDark) {
-        Brush.horizontalGradient(
-            listOf(
-                dc.copy(alpha = 0.78f),
-                Color(0xFFA855F7).copy(alpha = 0.75f)
-            )
-        )
-    } else {
-        Brush.horizontalGradient(listOf(dc.copy(alpha = 0.65f), pal.brandAccent.copy(alpha = 0.65f)))
-    }
+    val fillCol = lerp(pal.bg, pal.breakAccent, 0.10f)
+    val borderCol = lerp(pal.line, pal.breakAccent, 0.28f)
 
     Box(
         modifier = modifier
-            .clip(CircleShape)
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        if (pal.isDark) pal.keyBg.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.94f),
-                        if (pal.isDark) pal.panel.copy(alpha = 0.95f) else dc.copy(alpha = 0.08f)
-                    )
-                )
-            )
-            .border(1.2.dp, borderBrush, CircleShape)
-            .padding(horizontal = 20.dp, vertical = 6.dp),
+            .clip(RoundedCornerShape(10.dp))
+            .background(fillCol)
+            .border(1.dp, borderCol, RoundedCornerShape(10.dp))
+            .padding(horizontal = 16.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center
     ) {
         NeonDigits(
             text = clockText,
-            neonColor = dc,
-            fontSize = 26.sp,
-            digitSlotWidth = 16.dp,
-            colonSlotWidth = 8.dp,
+            neonColor = pal.breakAccent,
+            fontSize = 24.sp,
+            digitSlotWidth = 15.dp,
+            colonSlotWidth = 7.dp,
             colonDim = colonDim
         )
     }
@@ -915,28 +818,20 @@ fun CircularBellRing(
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val strokePx = 11.dp.toPx()
+            val strokePx = 7.5.dp.toPx()
             val center = Offset(this.size.width / 2f, this.size.height / 2f)
             val outerRadius = this.size.minDimension / 2f - 2.dp.toPx()
             val arcInset = strokePx / 2f + 15.dp.toPx()
             val arcSize = Size(this.size.width - arcInset * 2, this.size.height - arcInset * 2)
             val arcTopLeft = Offset(arcInset, arcInset)
 
-            // 60 explicit radial ticks matching Stitch CircularBellRing
-            val gradStops = pal.ledGradient.ifEmpty { listOf(accent, accent) }
+            // Calm matte radial ticks matching the web Ink design system
+            val tickCol = lerp(pal.edge, accent, 0.36f)
             for (i in 0 until 60) {
-                val frac = i / 60f
-                val scaled = frac * (gradStops.size - 1).coerceAtLeast(1)
-                val seg = scaled.toInt().coerceIn(0, (gradStops.size - 2).coerceAtLeast(0))
-                val tickCol = if (gradStops.size >= 2) {
-                    lerp(gradStops[seg], gradStops[seg + 1], scaled - seg)
-                } else {
-                    gradStops.first()
-                }
                 val isMajor = i % 5 == 0
-                val tickLen = if (isMajor) 9.dp.toPx() else 5.5.dp.toPx()
-                val tickStroke = if (isMajor) 2.1.dp.toPx() else 1.25.dp.toPx()
-                val tickAlpha = if (isMajor) 0.78f else 0.36f
+                val tickLen = if (isMajor) 8.dp.toPx() else 4.5.dp.toPx()
+                val tickStroke = if (isMajor) 1.8.dp.toPx() else 1.2.dp.toPx()
+                val tickAlpha = if (isMajor) 0.80f else 0.40f
                 val rad = Math.toRadians((-90.0 + i * 6.0))
                 val cosA = cos(rad).toFloat()
                 val sinA = sin(rad).toFloat()
@@ -957,9 +852,9 @@ fun CircularBellRing(
                 )
             }
 
-            // Base track
+            // Matte base track
             drawArc(
-                color = if (pal.isDark) pal.keyBg else pal.line,
+                color = lerp(pal.line, accent, 0.14f),
                 startAngle = -90f,
                 sweepAngle = 360f,
                 useCenter = false,
@@ -968,20 +863,9 @@ fun CircularBellRing(
                 style = Stroke(width = strokePx, cap = StrokeCap.Round)
             )
 
-            // Active glowing progress arc
+            // Solid matte progress arc
             if (snapshot.phase == BellPhase.LESSON || snapshot.phase == BellPhase.BREAK || snapshot.phase == BellPhase.BEFORE) {
                 val sweep = effectiveProgress * 360f
-                if (pal.isDark) {
-                    drawArc(
-                        color = accent.copy(alpha = 0.26f),
-                        startAngle = -90f,
-                        sweepAngle = sweep,
-                        useCenter = false,
-                        topLeft = arcTopLeft,
-                        size = arcSize,
-                        style = Stroke(width = strokePx + 6.dp.toPx(), cap = StrokeCap.Round)
-                    )
-                }
                 drawArc(
                     color = accent,
                     startAngle = -90f,
@@ -1199,10 +1083,10 @@ fun SuliBellBottomNav(
             .fillMaxWidth()
             .navigationBarsPadding()
             .padding(horizontal = 14.dp, vertical = 10.dp),
-        shape = CircleShape,
-        color = pal.panel.copy(alpha = 0.95f),
-        border = BorderStroke(1.dp, pal.line),
-        shadowElevation = 14.dp
+        shape = RoundedCornerShape(18.dp),
+        color = pal.panel,
+        border = BorderStroke(1.dp, pal.edge),
+        shadowElevation = 6.dp
     ) {
         Row(
             modifier = Modifier

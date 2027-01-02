@@ -38,8 +38,8 @@ android {
         applicationId = "com.sulibell.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
 
         val supabaseUrl = resolveConfig("SUPABASE_URL", "https://placeholder.supabase.co")
         val supabaseAnonKey = resolveConfig("SUPABASE_ANON_KEY", "placeholder-anon-key")
